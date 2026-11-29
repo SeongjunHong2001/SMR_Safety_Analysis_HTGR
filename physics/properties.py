@@ -1,4 +1,4 @@
-"""헬륨 물성 provider (Role 2).
+"""헬륨 물성 provider.
 
 ``R1HeliumProperties``는 ``interfaces.contracts.HeliumProperties``의 9개 메서드를
 OECD/NEA MHTGR-350 벤치마크 물성(R1 = NEA/NSC/R(2017)4, Table AIV.13)으로 구현한다.

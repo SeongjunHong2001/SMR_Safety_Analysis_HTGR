@@ -1,8 +1,8 @@
-"""Plenum 저장량과 열에너지 (Role 2, mode_plenum = finite_volume).
+"""Plenum 저장량과 열에너지 (mode_plenum = finite_volume).
 
 0D 유한체적 플레넘. 셀 하나(h_he 미분, p_fluid_cell 대수)와 실제 접속 수만큼의 포트 ``helium_ports[i]``를 가진다.
 
-residual (팀 보고서 [2] 파트 B §3.2, docs/interface_spec.md §5)
+residual (팀 보고서 [2] 파트 B §3.2, docs/model.md)
     질량   V(ρ_p ṗ_sys + ρ_h ḣ) − Σ_i ṁ_i = 0                        (ṁ_i: 포트 i 유입 양수)
     에너지 ρVḣ − Vṗ_sys + Σ_i s⁺(ṁ_i)(h − h_instream,i) − Q = 0      (s⁺: 매끄러운 유입량 max(ṁ, 0))
     포트 i (2개): p_port,i − [p + ρ g (z_ref − z_i)] = 0,  h_outflow,i − h = 0

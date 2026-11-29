@@ -1,4 +1,4 @@
-"""Role 4 SG 열 결합.
+"""SG 열 결합.
 
 ``SG0Coupling``  SG-0 일정 온도 물 heat sink: Q_i = U A_i (T_He,i − T_물) [W, He에서 빠지는 열 양수].
     HeatExchanger 규칙대로 (to_helium, to_wall_from_helium, to_wall_from_secondary, to_secondary) =

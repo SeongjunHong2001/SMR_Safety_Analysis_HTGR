@@ -1,0 +1,3953 @@
+{
+  "reference_date": "2026-11-28",
+  "generated_at": "2026-11-29T09:00:18+09:00",
+  "commit": "19d8a5970ac9d2fda15e38d6c3ce61abea7e4988",
+  "dirty": true,
+  "source_digest": "eab68971c42b4204d17d088540cb4d0f711e20ecd2bb60404fcef23ea50514c2",
+  "sources": {
+    "config/calibration/s0_pressure_loss_K.yaml": "cf1e1a29d29310b3d52e4c3fa0f87d0e537102ebede4445c9d5ca3b2dc629775",
+    "config/geometry.yaml": "cc60f95dc5410c776b1eeee4c10e47cd3ca232449271a34852d553f289381bd2",
+    "config/operation.yaml": "4d581069b0e8713c7e090dc2b32f37f08294092a6c28712c9147fa8a0150914c",
+    "config/scenarios/loss_of_flow.yaml": "2adc7789f08ae619c171579470b4ac0c77a3ee784d79848a57e4791e6258c51e",
+    "config/scenarios/steady_state.yaml": "cb664aacc414ed84a839921fb470b6a8c7a231f7a5027631573e25db66f9f071",
+    "config/solver.yaml": "80c5034229600afe80833aed859bea0cb767261cb56314a65fea9e15697fdc45",
+    "data/properties/r1_benchmark_properties.yaml": "cea2c83f0942930504404ec1ed1cf2c36fd7bf7b497f161ffad00bde904fc1df",
+    "docs/config_schema.md": "d2924b74560cd591e0fc2fc5c06e6341bf83e1c4e1ae0205a0f5af3349cc4323",
+    "docs/interface_spec.md": "7605e39d12c6ac4b96c6497d97a6b1104caa848014449577253b64443b315d62",
+    "docs/model.md": "cb58edcd8d451fa7198ad1356877179ed5cc8cc728549ec6d8dc4fb97bb08286",
+    "docs/terminology.md": "f79b359cd95d7da40689638ca75e2b091fa1335ce8a4f1c8baf9aea52fe27faf",
+    "docs/validation.md": "3f9d004d7e6057df912602b59d0ae647b6da9a17a925c8256049a19db5fa84f1",
+    "examples/demo_system.py": "3f5a8ef93b969f52a8ada9174a0c16de858e46c552521245bc5477843044054a",
+    "interfaces/__init__.py": "1d4be2af9049c80b2e471d85dccee45d2fa43d9122f0f7961c0770d9848365b0",
+    "interfaces/component.py": "f793c5bd630679436a07337c5992313068355be1b8c0f72860e4bf083873b929",
+    "interfaces/contracts.py": "c58b1a8957ce8421767d20401036f9a23ae2be763081d80fa5e6433bf8e06739",
+    "interfaces/ports.py": "9baf0e11635cfb0bc829725c58605c8f17913a29a38ca1ddc27a53040deab9b6",
+    "interfaces/state_registry.py": "8ba75c0669ada91300c9adee25ad1c6f8daee0f495031adf112f4929f00ec448",
+    "main.py": "7299cdb3543046308cf3ff5264187a73ba2841ea78ae5cf17e8bf3c36104bc82",
+    "models/__init__.py": "160f322fa7fb075b06e7dff332958a64a883b566281905e93a5e3d7aadb4f596",
+    "models/_inputs.py": "e37365732702546a4a75e606e4d836c37d539478de2b99a3d46a870b3fab888c",
+    "models/boundary/__init__.py": "6c4a67e75841cda7d27f87fc8a395e699d59686ad21afe023c503ff489f32b4c",
+    "models/boundary/boundary.py": "8f1479237a9d4e1707ae8852dd20a8f4d3497fb674ce149ccba2159225032ae4",
+    "models/compressor/__init__.py": "22ba18313e576ebff0028225085404c31c07742efd1cf956dcd19d05fc99075b",
+    "models/compressor/coastdown.py": "86a23a610a81a21789efb8394a5c28f70db9f2be037a81d71f20e33d47f43944",
+    "models/compressor/compressor.py": "d0997260b8f42df2ec73bedbd4c5384c9083a42d4fa1828dc8d2b1ff58df29fb",
+    "models/compressor/performance.py": "28bcd76a784154b0b540334834580d3d3cbfbb0c1e5028ad776775d486b5ef74",
+    "models/core/__init__.py": "2730af02d414ea45d9915e850cea8ecd0a65ab685cdd1e891d7e1bef4882bb7a",
+    "models/core/core.py": "1c7785755daeccc8715b74a6d9eb00f0065edaeb6e684a417534f40af1668c9e",
+    "models/core/coupling.py": "5e6532dd1696b985db5e276e9783c207c443fcf6b876343657b3d8e3f1deef05",
+    "models/core/fluid.py": "94098610f9d15406e56d1047845830bb4279585dfb292a56d9662c47a2999d8e",
+    "models/core/power.py": "a2644e034a9388d175df9b6476de9e9cfd1fe11caac3a784e2520cc7fe54f8dd",
+    "models/core/solid.py": "5ba0f65a26947e9ef7d622b953cb35da141af9877eaa8bdd02ae56eeaefb4e21",
+    "models/heat_exchanger/__init__.py": "3fa28a8580bc81f2dfe8d003ed00b2ec471a80c0989b6468abf2616f1863a17c",
+    "models/heat_exchanger/coupling.py": "15bd67954d5b5c568598dda68cc9fddd53631e57448bb6a598cdf5970b0fb1df",
+    "models/heat_exchanger/heat_exchanger.py": "edf42acbd78fd8018e9ae27473f58c2a13e0d5808a2ac38087175850cb730b4d",
+    "models/heat_exchanger/helium_side.py": "c7bb97e67a31f781755d8466f537be0839c422c7f02cf6650a923037f5e0c4ec",
+    "models/heat_exchanger/secondary_side.py": "5d64434806620578a4811b8670c78da27dc2931eae84dd4471217e655e184024",
+    "models/heat_exchanger/wall.py": "06bc61f388b7ad9a31c40d9d39426baa6b2b47079ac91efea4a88ce2fb54b3ad",
+    "models/piping/__init__.py": "6b9e009a847b87b23dd439ce41667955e2081d5286cf794b9c74138a1ade6941",
+    "models/piping/piping.py": "68d43e16fe51c00d67cf83850858016987ce0ff720c8c8f792a91716a5dab5ac",
+    "models/plenum/__init__.py": "9d0834a20ff790e97062adb6219405bf5abf3d780029d20e6b49bfb073c5d038",
+    "models/plenum/plenum.py": "56acd3ca6b4427be6095457e8ca9920c57bcbf3317ebef3d758f806fc1c73f17",
+    "models/rccs/__init__.py": "33e178a9f862a2caf63aba3a2ab816e340269267313f33e4d60a31a5c505532c",
+    "models/rccs/rccs.py": "73a05a3b88cc31049b22749d68ffedc5a69fd9a9b0b65d1ca017a1104bee2a44",
+    "models/thermal_link.py": "7f98ab2ab3bfdd30afa804bdebc153ee2a9db6a403537e33eadf14ab3fe9af0e",
+    "models/vessel/__init__.py": "eb3ee75051384f79eaff99595948979a668c48a830afce7a5bf067a67c6ff549",
+    "models/vessel/vessel.py": "211e3395d7706d3fbee67de6145e16148c5dde98b855e812a90dc3620734e414",
+    "physics/__init__.py": "a87a584775538cc21c33d195e0af42f3dd99dce8d28f4a1aed3e54bfb5a5afc1",
+    "physics/flow.py": "ac6a9bf4a92e61a5177627582d74809e80989b25f0e1031a5c776e52578fb1d0",
+    "physics/heat_transfer/__init__.py": "fdec078badc55d24ffc8426f7913d1822f72c0386ae9abe28517f56a2711ec17",
+    "physics/heat_transfer/_checks.py": "dbfafef67abf8b2608bc36e330277201dc102477acca96552462b3de6fc49086",
+    "physics/heat_transfer/base.py": "d8872ee6f025160ab56a81aba1e73bf89b551354753aa0373f81cab010f7ba73",
+    "physics/heat_transfer/conduction.py": "5c927031f2837f81271dc82db51ca95a2af4af82664a56655c0bfa59693754b6",
+    "physics/heat_transfer/convection.py": "e29db6845d66866a48298586b6cbb4bdd307a8c2e256952bdede8fb07658f812",
+    "physics/heat_transfer/correlations.py": "76a50510a697abbf957db51b58361f1e6af0597c89f24a9a844fb05ea7655ad3",
+    "physics/heat_transfer/radiation.py": "3152575b0dde86b023fd592274c32a2d17a65b1a6fef63d171238442a07b1f02",
+    "physics/heat_transfer/sg_correlations.py": "8293a397a71f88370a0f6978a1792f960754b61cabf2bcfafaf65e8a30546266",
+    "physics/heat_transfer/solid_properties.py": "ad0641827bdb8646ecbba83f83321f6d92a3f3d4b045d4643629a46024ec84f8",
+    "physics/neutronics.py": "8f58896e5285565c0a9bca8c006691bd19eefa1353e28ad6ad529eeabafad4e4",
+    "physics/pressure_loss.py": "835e8bcc5c615f600adb09fb25eeba18351b571dad9d9dd9ba0d3ff18ba9bb52",
+    "physics/properties.py": "2207808b7985144cd7d349f3efe588dfd1fd307400d55a5eb0b25834ba1b9c9d",
+    "scripts/audit_s0.py": "319c4e042fb1e12abbad921272f4da28385c2481e54b093cb6e449334e10d3de",
+    "scripts/build_code_guide.py": "04408fedbe46009e87cc4f80389e513aa7132052ad3c7601b4aaf5528cb9dcfb",
+    "scripts/build_node_review.py": "5bc8e6d17d8313c0a6557a6388ca24851efc87d3c2b047c6b1218a471a98fbb5",
+    "scripts/check_terminology.py": "1e3de442c54967ac53d185ee170b5a86213fce71d87a9ebc71dcb0f927978e38",
+    "scripts/code_guide_content.py": "0a59b8980ba9d28d33d3e44eb9734444eec6d4bf96e895fd1aaf2ba3ecea80c6",
+    "scripts/compare_variable_registry.py": "cbce6a7090729cc6676bc7986957e5d212d800b7e5a0fea324cf00892eb6a0bf",
+    "scripts/export_model.py": "2de4400f3acb603d5c295bd49a889ffd97c3bf4c25a536204aa8ae98202da27e",
+    "scripts/finalize_model_workbook.py": "c322a6a1de8814eed56f84dce22133239975176335368d0debe2355b522c91ce",
+    "scripts/model_equations.py": "096e217c4ace75d8404f15a1290566e78d845cf081949697813d69b20e856949",
+    "scripts/render_model_workbook.mjs": "34102a5ba097ec62a5ede1cf78acb33bc40d5bf0573170732bbae07d678b2110",
+    "scripts/verify_code_guide.ps1": "c2cb54cdfbc643c8b773961bd3851cd80292b20b60b992b5a1fdb48f090ebe0c",
+    "scripts/word_math.py": "d57b3fd1184f6d6916ad78ec7db85d3322daf8e1365cef22d6de1edd50eca2da",
+    "solvers/bdf.py": "11b3d2b065478ac8d06dd657fbd9885cfb6ee8eed6fd21e1ff8f49c41f244da4",
+    "solvers/dassl.py": "27cd76ca0f7aa6bcc6987fdf4cd40a4f4f500ad2bf3d110a7b5510e16f832940",
+    "solvers/error_control.py": "bfde124f42017995cf397217731224c3f85b4cc44a84a60bc77488bd1431f7d2",
+    "solvers/initialization.py": "16383b033c43aafed13044c114e59617674321e1ee0bea7c9c78e5ad7f6eb34e",
+    "solvers/jacobian.py": "f723917ed1670b6602c70adc2fda54816d38247e8debec8f28f359b21aa6b272",
+    "solvers/linear_solver.py": "93a0caba435b7b043431c2e9417abc2847143ec594faa77eb37aa67b5d1557cd",
+    "solvers/newton.py": "d9a56c95888d006aa60a082abc51997102c9cbd8afc63b3c7da28fc8ae48ebac",
+    "system/__init__.py": "85e594be998eda264c1353ce3d674314937f7706dc10ac6533585f211d762402",
+    "system/assembly.py": "0967d11064807d4becb326b22178717989af08ce19bf2d72b0bd5675ce869c3d",
+    "system/boundaries.py": "4cd08e0519dcc0f6d467640ba61b7e5fb42025b90113966c751228ff813b3095",
+    "system/builder.py": "c544d88b01730b16deb1fb3e73f372df6d33f8e2d3b9488ad8c52121cf5e1adf",
+    "system/calibration.py": "1a8292444ffff701b701c86e70b15784c64c516ee30312872e7c657c6ba38b44",
+    "system/connections.py": "6685c0ab7f9ec2371a15006543f44a885dc6e72345461bd7e7558f46ac18e027",
+    "system/inventory.py": "cba34682fba0cb202cf9407c057965f40ecce123eae1b819ed9226fd9cbce3e4",
+    "system/simulation.py": "aea9748ec5a87277f1a838adcd1095c7a2d38b5efc55dd9edf8214d3049ceb51",
+    "system/topology.py": "638e0c45beab9b9dec40d898013cc9afd4666f49e45e09ec13dc9ef57046cbb0",
+    "tests/components/test_core_coupling.py": "60109825e86cd2d3354b298bc3b824a74b1753de4f03a36f6658f99db01a16ca",
+    "tests/components/test_core_fluid.py": "cbdf00b8f1afba9df0a19d85c8e4e388dafe4d1c589bc80bd272b29b45798f3f",
+    "tests/components/test_invalid_inputs.py": "9416b6866e98caa2b25acd2334c07ea38fcc29ed5801a7a02ea31904c602cb84",
+    "tests/components/test_primary_loop.py": "dde2f04a7f43a54834f2eb908e1bcb6f1ec4d7335048265a8b5b5e7eceabb97c",
+    "tests/components/test_sg0.py": "7824eae6464f19032c42828858762f0443433f968e1f8e581a595eb6d07a6f35",
+    "tests/components/test_vessel_rccs.py": "44aac627d299d3eadabc937f01b27f746b6ebf1b3f138e13b58ad9729098e312",
+    "tests/contracts/test_contract_v3.py": "f8d5fd26c93dd94ab82eabf46bb17075faf608cf02d81c55c4e523b4670c9ab1",
+    "tests/contracts/test_heat_exchanger_composite.py": "bb45bc72f9ad85f8032ab46950ff0e3da6bab10bc7381090552079a5f48abbee",
+    "tests/contracts/test_low_mach_closure.py": "d082b1b9a4d2afd1b5949385c132354c8b5710375b75057ce8d6bfb5f96aa5e0",
+    "tests/contracts/test_variable_registry_sync.py": "7c90b0e8ac2570567a00176c8ee45e448eb8a4dea178a6737d3420dbe52089a7",
+    "tests/inputs/test_geometry_input.py": "4e6ee210bfa0cab7c5992fad143b0a147fed1d3fd97988e3bf6c5c010962df96",
+    "tests/inputs/test_operation_input.py": "3551af787f3d2e268f48a7266ab3259264097c3b9af6011e675909b765152eb6",
+    "tests/inputs/test_property_data.py": "d076a4e318fc9ed0ee937cf8713dbb38813e5ccc69d9e9d39e04be1c99fc5722",
+    "tests/inputs/test_scenario_steady_state.py": "8a7e832326c5355359d3aecacf8f15abf1a849b75942f1d57ad9f5c2bb1f00e4",
+    "tests/integration/test_assembly_preflight.py": "ceccd71c093368c457f80ad8214b513c49d17064287205fd7afa2c4e7703ffd7",
+    "tests/integration/test_builder.py": "3648c883e63b1b688b6ed4b5c67580404fde71b831e1eb924dc7f249e545f714",
+    "tests/integration/test_calibration.py": "174dd3b0719d29d948bdf9f9be9a4fdbb9ffe00e87eddbfa4a5803b92f0531a1",
+    "tests/integration/test_demo.py": "ac4b7f75d2e608084fa86e57bb43d86984b5575dc611c99aef7b0d9639212088",
+    "tests/integration/test_model_export.py": "ae19b9f7a5c240acd1cc4e938cad181aa79a05a40148b570b5f8e0c900327549",
+    "tests/integration/test_registry_ports.py": "a4016e0dcf1db0878233cb6066b314617e74aa3d55da674215a380775be0fc5a",
+    "tests/integration/test_run_validation.py": "9575be23b227afb3fc1eb3262e399ad61270c50b295a641f23eecc223fd779bc",
+    "tests/integration/test_s0_core_benchmark.py": "3ce4da69fddc364d9805cfe6bfea2631305473489273257a456842c4c6af5f7b",
+    "tests/integration/test_s0_system_loop.py": "ae91d928f531008f023e573877ccfd4248a9fae3e0b87f512529d922fe6bd353",
+    "tests/physics/test_flow.py": "1ad047d6c056476b48089b09f2ba008c4aed6a54c40693793db8cc322a19cf71",
+    "tests/physics/test_heat_transfer.py": "db519e4d523c348c402981b57862565d17691e6622257388cd95fca67b41adb1",
+    "tests/physics/test_helium_properties.py": "8b127206126e5c0e1ae953e4927a1e93e15352047f7ce9d2a7eb54ce9f3d5d49",
+    "tests/physics/test_pressure_loss.py": "a795c14b446308a1f731bf1fc2e60ca249820a350b6813f4516c43efe817566b",
+    "tests/solver/test_bdf.py": "8965d8054c5419fb11c40bb7c645958ac00a5ef62ea2688b952cd51bc55cec02",
+    "tests/solver/test_dae.py": "aed91fb4b0b89ff442e7d012ed9188ab3726f9a6bbdeb5eca7a7582c0edb3aa5",
+    "tests/solver/test_newton.py": "de1fb1e5812460b14825e8dd588f95de5a74ff16ee23cf3b6ab18b90f0014089",
+    "tests/solver/test_sparse.py": "af1475ddf9b01000bfd11a7f3ebf739575f28cea3f7162322366c7689b613cf6",
+    "validation/comparison.py": "a44f93b645b99978f1588e0fbbac507bd823ec9b96d50bc20d8a7ea6da00cb8e",
+    "validation/conservation.py": "99067b1c91373b2112649d6964da2b3ac3741dcc48f94f8845833e4a546a89b9",
+    "validation/convergence.py": "2e9709940bb57cc1da3d5598e7c96d43148907f8a3db4b707c5aa3968b16343c"
+  },
+  "inventory": {
+    "main.py": {
+      "sha256": "7299cdb3543046308cf3ff5264187a73ba2841ea78ae5cf17e8bf3c36104bc82",
+      "symbols": {
+        "run_demo": {
+          "line": 17,
+          "end": 54,
+          "kind": "function"
+        },
+        "run_scenario_cli": {
+          "line": 56,
+          "end": 87,
+          "kind": "function"
+        },
+        "run_calibration_cli": {
+          "line": 90,
+          "end": 118,
+          "kind": "function"
+        }
+      },
+      "role": "CLI 진입점. 데모 S0 계산 K 보정을 선택하고 종료 코드를 반환한다."
+    },
+    "interfaces/component.py": {
+      "sha256": "f793c5bd630679436a07337c5992313068355be1b8c0f72860e4bf083873b929",
+      "symbols": {
+        "Component": {
+          "line": 8,
+          "end": 52,
+          "kind": "class"
+        },
+        "Component.name": {
+          "line": 16,
+          "end": 17,
+          "kind": "function"
+        },
+        "Component.name@20": {
+          "line": 20,
+          "end": 23,
+          "kind": "function"
+        },
+        "Component.key": {
+          "line": 25,
+          "end": 28,
+          "kind": "function"
+        },
+        "Component.register": {
+          "line": 31,
+          "end": 32,
+          "kind": "function"
+        },
+        "Component.residual": {
+          "line": 35,
+          "end": 36,
+          "kind": "function"
+        },
+        "Component.outputs": {
+          "line": 38,
+          "end": 40,
+          "kind": "function"
+        },
+        "Component.ports": {
+          "line": 42,
+          "end": 44,
+          "kind": "function"
+        },
+        "Component.residual_ids": {
+          "line": 46,
+          "end": 48,
+          "kind": "function"
+        },
+        "Component.residual_scales": {
+          "line": 50,
+          "end": 52,
+          "kind": "function"
+        }
+      },
+      "role": "장치가 전역 DAE에 참여하는 공통 API."
+    },
+    "interfaces/contracts.py": {
+      "sha256": "c58b1a8957ce8421767d20401036f9a23ae2be763081d80fa5e6433bf8e06739",
+      "symbols": {
+        "_readonly": {
+          "line": 12,
+          "end": 21,
+          "kind": "function"
+        },
+        "SimulationContext": {
+          "line": 25,
+          "end": 47,
+          "kind": "class"
+        },
+        "SimulationContext.__post_init__": {
+          "line": 38,
+          "end": 40,
+          "kind": "function"
+        },
+        "SimulationContext.with_heat_rates": {
+          "line": 42,
+          "end": 43,
+          "kind": "function"
+        },
+        "SimulationContext.get": {
+          "line": 45,
+          "end": 47,
+          "kind": "function"
+        },
+        "HeliumProperties": {
+          "line": 51,
+          "end": 62,
+          "kind": "class"
+        },
+        "HeliumProperties.temperature": {
+          "line": 54,
+          "end": 54,
+          "kind": "function"
+        },
+        "HeliumProperties.enthalpy": {
+          "line": 55,
+          "end": 55,
+          "kind": "function"
+        },
+        "HeliumProperties.density": {
+          "line": 56,
+          "end": 56,
+          "kind": "function"
+        },
+        "HeliumProperties.viscosity": {
+          "line": 57,
+          "end": 57,
+          "kind": "function"
+        },
+        "HeliumProperties.conductivity": {
+          "line": 58,
+          "end": 58,
+          "kind": "function"
+        },
+        "HeliumProperties.cp": {
+          "line": 59,
+          "end": 59,
+          "kind": "function"
+        },
+        "HeliumProperties.cv": {
+          "line": 60,
+          "end": 60,
+          "kind": "function"
+        },
+        "HeliumProperties.drho_dp": {
+          "line": 61,
+          "end": 61,
+          "kind": "function"
+        },
+        "HeliumProperties.drho_dh": {
+          "line": 62,
+          "end": 62,
+          "kind": "function"
+        },
+        "HeatTransferCorrelation": {
+          "line": 66,
+          "end": 69,
+          "kind": "class"
+        },
+        "HeatTransferCorrelation.coefficient": {
+          "line": 69,
+          "end": 69,
+          "kind": "function"
+        },
+        "HeliumInventory": {
+          "line": 73,
+          "end": 82,
+          "kind": "class"
+        },
+        "HeliumInventory.helium_volumes": {
+          "line": 76,
+          "end": 78,
+          "kind": "function"
+        },
+        "HeliumInventory.helium_inventory": {
+          "line": 80,
+          "end": 82,
+          "kind": "function"
+        }
+      },
+      "role": "읽기 전용 평가 문맥과 물성·열전달·재고량 계산의 인터페이스."
+    },
+    "interfaces/ports.py": {
+      "sha256": "9baf0e11635cfb0bc829725c58605c8f17913a29a38ca1ddc27a53040deab9b6",
+      "symbols": {
+        "FluidPort": {
+          "line": 10,
+          "end": 13,
+          "kind": "class"
+        },
+        "FluidStreamPort": {
+          "line": 17,
+          "end": 30,
+          "kind": "class"
+        },
+        "ThermalPort": {
+          "line": 34,
+          "end": 36,
+          "kind": "class"
+        },
+        "ThermalSurfacePort": {
+          "line": 40,
+          "end": 58,
+          "kind": "class"
+        },
+        "ThermalSurfacePort.__post_init__": {
+          "line": 46,
+          "end": 54,
+          "kind": "function"
+        },
+        "ThermalSurfacePort.temperature": {
+          "line": 56,
+          "end": 58,
+          "kind": "function"
+        }
+      },
+      "role": "유체 및 열 포트의 변수 키와 표면 온도 참조."
+    },
+    "interfaces/state_registry.py": {
+      "sha256": "8ba75c0669ada91300c9adee25ad1c6f8daee0f495031adf112f4929f00ec448",
+      "symbols": {
+        "VariableSpec": {
+          "line": 11,
+          "end": 23,
+          "kind": "class"
+        },
+        "VariableSpec.size": {
+          "line": 22,
+          "end": 23,
+          "kind": "function"
+        },
+        "StateRegistry": {
+          "line": 25,
+          "end": 133,
+          "kind": "class"
+        },
+        "StateRegistry.__init__": {
+          "line": 27,
+          "end": 31,
+          "kind": "function"
+        },
+        "StateRegistry.register": {
+          "line": 33,
+          "end": 67,
+          "kind": "function"
+        },
+        "StateRegistry.alias": {
+          "line": 69,
+          "end": 78,
+          "kind": "function"
+        },
+        "StateRegistry.resolve": {
+          "line": 80,
+          "end": 89,
+          "kind": "function"
+        },
+        "StateRegistry.freeze": {
+          "line": 91,
+          "end": 94,
+          "kind": "function"
+        },
+        "StateRegistry.size": {
+          "line": 97,
+          "end": 98,
+          "kind": "function"
+        },
+        "StateRegistry.names": {
+          "line": 101,
+          "end": 102,
+          "kind": "function"
+        },
+        "StateRegistry.aliases": {
+          "line": 105,
+          "end": 106,
+          "kind": "function"
+        },
+        "StateRegistry.spec": {
+          "line": 108,
+          "end": 109,
+          "kind": "function"
+        },
+        "StateRegistry.get": {
+          "line": 111,
+          "end": 114,
+          "kind": "function"
+        },
+        "StateRegistry.initial_state": {
+          "line": 116,
+          "end": 120,
+          "kind": "function"
+        },
+        "StateRegistry.differential_mask": {
+          "line": 122,
+          "end": 127,
+          "kind": "function"
+        },
+        "StateRegistry.scale_vector": {
+          "line": 129,
+          "end": 133,
+          "kind": "function"
+        }
+      },
+      "role": "독립 상태의 이름 소유권 배열 위치 단위 척도 및 별칭."
+    },
+    "system/assembly.py": {
+      "sha256": "0967d11064807d4becb326b22178717989af08ce19bf2d72b0bd5675ce869c3d",
+      "symbols": {
+        "JacobianDiagnostic": {
+          "line": 17,
+          "end": 22,
+          "kind": "class"
+        },
+        "SystemAssembly": {
+          "line": 24,
+          "end": 329,
+          "kind": "class"
+        },
+        "SystemAssembly.__init__": {
+          "line": 25,
+          "end": 74,
+          "kind": "function"
+        },
+        "SystemAssembly._connection_ports": {
+          "line": 77,
+          "end": 97,
+          "kind": "function"
+        },
+        "SystemAssembly._validate_unique_connection_ports": {
+          "line": 99,
+          "end": 117,
+          "kind": "function"
+        },
+        "SystemAssembly.residual": {
+          "line": 119,
+          "end": 120,
+          "kind": "function"
+        },
+        "SystemAssembly.block_sparsity": {
+          "line": 122,
+          "end": 167,
+          "kind": "function"
+        },
+        "SystemAssembly.block_sparsity.state_columns": {
+          "line": 136,
+          "end": 138,
+          "kind": "function"
+        },
+        "SystemAssembly.block_sparsity.port_columns": {
+          "line": 140,
+          "end": 142,
+          "kind": "function"
+        },
+        "SystemAssembly.residual_details": {
+          "line": 169,
+          "end": 202,
+          "kind": "function"
+        },
+        "SystemAssembly._trial_context": {
+          "line": 204,
+          "end": 212,
+          "kind": "function"
+        },
+        "SystemAssembly._metadata": {
+          "line": 215,
+          "end": 226,
+          "kind": "function"
+        },
+        "SystemAssembly.residual_ids": {
+          "line": 228,
+          "end": 231,
+          "kind": "function"
+        },
+        "SystemAssembly.residual_scales": {
+          "line": 233,
+          "end": 236,
+          "kind": "function"
+        },
+        "SystemAssembly.diagnose_jacobian": {
+          "line": 238,
+          "end": 259,
+          "kind": "function"
+        },
+        "SystemAssembly.diagnose_jacobian.scaled_residual": {
+          "line": 248,
+          "end": 250,
+          "kind": "function"
+        },
+        "SystemAssembly.validate_for_solve": {
+          "line": 261,
+          "end": 305,
+          "kind": "function"
+        },
+        "SystemAssembly.validate_for_solve.scaled_residual": {
+          "line": 284,
+          "end": 286,
+          "kind": "function"
+        },
+        "SystemAssembly._residual_part": {
+          "line": 308,
+          "end": 314,
+          "kind": "function"
+        },
+        "SystemAssembly.outputs": {
+          "line": 316,
+          "end": 329,
+          "kind": "function"
+        }
+      },
+      "role": "장치와 연결의 residual 결합. 열링크 평가와 Jacobian 진단."
+    },
+    "system/boundaries.py": {
+      "sha256": "4cd08e0519dcc0f6d467640ba61b7e5fb42025b90113966c751228ff813b3095",
+      "symbols": {
+        "FixedSystemPressure": {
+          "line": 13,
+          "end": 41,
+          "kind": "class"
+        },
+        "FixedSystemPressure.__init__": {
+          "line": 21,
+          "end": 27,
+          "kind": "function"
+        },
+        "FixedSystemPressure.register": {
+          "line": 29,
+          "end": 31,
+          "kind": "function"
+        },
+        "FixedSystemPressure.residual": {
+          "line": 33,
+          "end": 35,
+          "kind": "function"
+        },
+        "FixedSystemPressure.residual_ids": {
+          "line": 37,
+          "end": 38,
+          "kind": "function"
+        },
+        "FixedSystemPressure.residual_scales": {
+          "line": 40,
+          "end": 41,
+          "kind": "function"
+        },
+        "PortBoundary": {
+          "line": 44,
+          "end": 72,
+          "kind": "class"
+        },
+        "PortBoundary.__init__": {
+          "line": 50,
+          "end": 55,
+          "kind": "function"
+        },
+        "PortBoundary.register": {
+          "line": 57,
+          "end": 58,
+          "kind": "function"
+        },
+        "PortBoundary.connected_ports": {
+          "line": 60,
+          "end": 61,
+          "kind": "function"
+        },
+        "PortBoundary.residual": {
+          "line": 63,
+          "end": 66,
+          "kind": "function"
+        },
+        "PortBoundary.residual_ids": {
+          "line": 68,
+          "end": 69,
+          "kind": "function"
+        },
+        "PortBoundary.residual_scales": {
+          "line": 71,
+          "end": 72,
+          "kind": "function"
+        }
+      },
+      "role": "현재 S0 개방 영역의 공유압과 유체 포트 경계."
+    },
+    "system/builder.py": {
+      "sha256": "c544d88b01730b16deb1fb3e73f372df6d33f8e2d3b9488ad8c52121cf5e1adf",
+      "symbols": {
+        "Assumption": {
+          "line": 78,
+          "end": 83,
+          "kind": "class"
+        },
+        "MissingInput": {
+          "line": 87,
+          "end": 90,
+          "kind": "class"
+        },
+        "MissingInputsError": {
+          "line": 93,
+          "end": 101,
+          "kind": "class"
+        },
+        "MissingInputsError.__init__": {
+          "line": 96,
+          "end": 101,
+          "kind": "function"
+        },
+        "ScenarioInputs": {
+          "line": 105,
+          "end": 118,
+          "kind": "class"
+        },
+        "ScenarioInputs.closed_loop": {
+          "line": 117,
+          "end": 118,
+          "kind": "function"
+        },
+        "_rel": {
+          "line": 121,
+          "end": 125,
+          "kind": "function"
+        },
+        "_load_yaml": {
+          "line": 128,
+          "end": 132,
+          "kind": "function"
+        },
+        "_fill_nulls": {
+          "line": 135,
+          "end": 150,
+          "kind": "function"
+        },
+        "load_inputs": {
+          "line": 153,
+          "end": 207,
+          "kind": "function"
+        },
+        "CalibrationInputMismatch": {
+          "line": 217,
+          "end": 218,
+          "kind": "class"
+        },
+        "_normalize": {
+          "line": 221,
+          "end": 231,
+          "kind": "function"
+        },
+        "_digest": {
+          "line": 234,
+          "end": 236,
+          "kind": "function"
+        },
+        "input_fingerprint": {
+          "line": 239,
+          "end": 264,
+          "kind": "function"
+        },
+        "_check_calibration_fingerprint": {
+          "line": 267,
+          "end": 276,
+          "kind": "function"
+        },
+        "fingerprint_of": {
+          "line": 279,
+          "end": 281,
+          "kind": "function"
+        },
+        "_get": {
+          "line": 284,
+          "end": 290,
+          "kind": "function"
+        },
+        "_Unit": {
+          "line": 297,
+          "end": 303,
+          "kind": "class"
+        },
+        "_Connection": {
+          "line": 307,
+          "end": 311,
+          "kind": "class"
+        },
+        "_units": {
+          "line": 314,
+          "end": 349,
+          "kind": "function"
+        },
+        "_connections": {
+          "line": 352,
+          "end": 394,
+          "kind": "function"
+        },
+        "core_channel_nodes": {
+          "line": 400,
+          "end": 403,
+          "kind": "function"
+        },
+        "junction_face": {
+          "line": 406,
+          "end": 427,
+          "kind": "function"
+        },
+        "_junction_k": {
+          "line": 430,
+          "end": 446,
+          "kind": "function"
+        },
+        "_with_k": {
+          "line": 449,
+          "end": 454,
+          "kind": "function"
+        },
+        "_flow_order": {
+          "line": 457,
+          "end": 470,
+          "kind": "function"
+        },
+        "check_inputs": {
+          "line": 476,
+          "end": 524,
+          "kind": "function"
+        },
+        "check_inputs.need": {
+          "line": 483,
+          "end": 485,
+          "kind": "function"
+        },
+        "BuiltSystem": {
+          "line": 531,
+          "end": 562,
+          "kind": "class"
+        },
+        "BuiltSystem.total_inventory": {
+          "line": 545,
+          "end": 546,
+          "kind": "function"
+        },
+        "BuiltSystem.describe": {
+          "line": 548,
+          "end": 562,
+          "kind": "function"
+        },
+        "_assumption_in_domain": {
+          "line": 565,
+          "end": 574,
+          "kind": "function"
+        },
+        "_properties": {
+          "line": 577,
+          "end": 593,
+          "kind": "function"
+        },
+        "_station_temperatures": {
+          "line": 596,
+          "end": 598,
+          "kind": "function"
+        },
+        "_require_mode_values": {
+          "line": 601,
+          "end": 604,
+          "kind": "function"
+        },
+        "build_system": {
+          "line": 607,
+          "end": 862,
+          "kind": "function"
+        },
+        "build_system.end": {
+          "line": 678,
+          "end": 686,
+          "kind": "function"
+        },
+        "build_system.heat": {
+          "line": 719,
+          "end": 720,
+          "kind": "function"
+        },
+        "build_system.port": {
+          "line": 808,
+          "end": 814,
+          "kind": "function"
+        },
+        "validate_built": {
+          "line": 868,
+          "end": 903,
+          "kind": "function"
+        }
+      },
+      "role": "YAML 입력 검사와 장치 조립. 정상 및 과도 시스템을 만든다."
+    },
+    "system/calibration.py": {
+      "sha256": "1a8292444ffff701b701c86e70b15784c64c516ee30312872e7c657c6ba38b44",
+      "symbols": {
+        "CalibrationError": {
+          "line": 38,
+          "end": 39,
+          "kind": "class"
+        },
+        "Segment": {
+          "line": 43,
+          "end": 48,
+          "kind": "class"
+        },
+        "segments": {
+          "line": 51,
+          "end": 82,
+          "kind": "function"
+        },
+        "_sg_nodes": {
+          "line": 85,
+          "end": 87,
+          "kind": "function"
+        },
+        "segment_losses": {
+          "line": 90,
+          "end": 150,
+          "kind": "function"
+        },
+        "segment_losses.add": {
+          "line": 105,
+          "end": 106,
+          "kind": "function"
+        },
+        "segment_losses.assign": {
+          "line": 108,
+          "end": 124,
+          "kind": "function"
+        },
+        "Calibration": {
+          "line": 154,
+          "end": 164,
+          "kind": "class"
+        },
+        "_base_forward_k": {
+          "line": 167,
+          "end": 175,
+          "kind": "function"
+        },
+        "with_junction_k": {
+          "line": 178,
+          "end": 182,
+          "kind": "function"
+        },
+        "station_pressures": {
+          "line": 185,
+          "end": 206,
+          "kind": "function"
+        },
+        "calibrate_pressure_losses": {
+          "line": 209,
+          "end": 256,
+          "kind": "function"
+        },
+        "write_calibration": {
+          "line": 259,
+          "end": 294,
+          "kind": "function"
+        }
+      },
+      "role": "정상해를 반복 계산해 구간 압력손실 K를 보정한다."
+    },
+    "system/connections.py": {
+      "sha256": "6685c0ab7f9ec2371a15006543f44a885dc6e72345461bd7e7558f46ac18e027",
+      "symbols": {
+        "validate_port": {
+          "line": 7,
+          "end": 41,
+          "kind": "function"
+        },
+        "validate_stream_junction": {
+          "line": 44,
+          "end": 63,
+          "kind": "function"
+        },
+        "StreamJunction": {
+          "line": 67,
+          "end": 104,
+          "kind": "class"
+        },
+        "StreamJunction.__post_init__": {
+          "line": 77,
+          "end": 84,
+          "kind": "function"
+        },
+        "StreamJunction.validate": {
+          "line": 86,
+          "end": 87,
+          "kind": "function"
+        },
+        "StreamJunction.__call__": {
+          "line": 89,
+          "end": 92,
+          "kind": "function"
+        },
+        "StreamJunction.residual_ids": {
+          "line": 94,
+          "end": 98,
+          "kind": "function"
+        },
+        "StreamJunction.residual_scales": {
+          "line": 100,
+          "end": 104,
+          "kind": "function"
+        },
+        "ideal_fluid_two_port_residual": {
+          "line": 106,
+          "end": 115,
+          "kind": "function"
+        },
+        "ideal_thermal_two_port_residual": {
+          "line": 117,
+          "end": 119,
+          "kind": "function"
+        },
+        "ideal_fluid_stream_junction_residual": {
+          "line": 122,
+          "end": 167,
+          "kind": "function"
+        }
+      },
+      "role": "포트 유효성 검사와 유입 enthalpy 혼합을 포함한 연결 residual."
+    },
+    "system/inventory.py": {
+      "sha256": "cba34682fba0cb202cf9407c057965f40ecce123eae1b819ed9226fd9cbce3e4",
+      "symbols": {
+        "total_helium_inventory": {
+          "line": 5,
+          "end": 26,
+          "kind": "function"
+        }
+      },
+      "role": "builder가 넘긴 중복 없는 체적 소유자의 He 재고 합산."
+    },
+    "system/simulation.py": {
+      "sha256": "aea9748ec5a87277f1a838adcd1095c7a2d38b5efc55dd9edf8214d3049ceb51",
+      "symbols": {
+        "SimulationFailure": {
+          "line": 38,
+          "end": 39,
+          "kind": "class"
+        },
+        "HoldSettings": {
+          "line": 46,
+          "end": 52,
+          "kind": "class"
+        },
+        "RunSettings": {
+          "line": 56,
+          "end": 61,
+          "kind": "class"
+        },
+        "settings_from_scenario": {
+          "line": 64,
+          "end": 102,
+          "kind": "function"
+        },
+        "settings_from_scenario.req": {
+          "line": 69,
+          "end": 72,
+          "kind": "function"
+        },
+        "residual_pattern": {
+          "line": 108,
+          "end": 119,
+          "kind": "function"
+        },
+        "jacobian_pattern": {
+          "line": 122,
+          "end": 130,
+          "kind": "function"
+        },
+        "scaled_norm": {
+          "line": 133,
+          "end": 137,
+          "kind": "function"
+        },
+        "transfer_state": {
+          "line": 140,
+          "end": 149,
+          "kind": "function"
+        },
+        "SteadyResult": {
+          "line": 156,
+          "end": 162,
+          "kind": "class"
+        },
+        "solve_steady": {
+          "line": 165,
+          "end": 177,
+          "kind": "function"
+        },
+        "Verification": {
+          "line": 181,
+          "end": 186,
+          "kind": "class"
+        },
+        "verify_steady": {
+          "line": 189,
+          "end": 198,
+          "kind": "function"
+        },
+        "HoldResult": {
+          "line": 202,
+          "end": 207,
+          "kind": "class"
+        },
+        "run_hold": {
+          "line": 210,
+          "end": 229,
+          "kind": "function"
+        },
+        "_port_p": {
+          "line": 235,
+          "end": 238,
+          "kind": "function"
+        },
+        "summary": {
+          "line": 241,
+          "end": 279,
+          "kind": "function"
+        },
+        "compare": {
+          "line": 282,
+          "end": 297,
+          "kind": "function"
+        },
+        "numerical_checks": {
+          "line": 300,
+          "end": 312,
+          "kind": "function"
+        },
+        "flatten_names": {
+          "line": 318,
+          "end": 333,
+          "kind": "function"
+        },
+        "_flatten_outputs": {
+          "line": 336,
+          "end": 345,
+          "kind": "function"
+        },
+        "_output_unit": {
+          "line": 348,
+          "end": 354,
+          "kind": "function"
+        },
+        "_code_version": {
+          "line": 357,
+          "end": 365,
+          "kind": "function"
+        },
+        "_code_version.git": {
+          "line": 358,
+          "end": 362,
+          "kind": "function"
+        },
+        "_sha256": {
+          "line": 368,
+          "end": 370,
+          "kind": "function"
+        },
+        "_jsonable": {
+          "line": 373,
+          "end": 382,
+          "kind": "function"
+        },
+        "write_outputs": {
+          "line": 385,
+          "end": 415,
+          "kind": "function"
+        },
+        "RunReport": {
+          "line": 422,
+          "end": 464,
+          "kind": "class"
+        },
+        "RunReport.metadata": {
+          "line": 433,
+          "end": 464,
+          "kind": "function"
+        },
+        "run_scenario": {
+          "line": 467,
+          "end": 506,
+          "kind": "function"
+        }
+      },
+      "role": "정상해 재확인 유지 적분 판정 결과 저장의 전체 실행 순서."
+    },
+    "system/topology.py": {
+      "sha256": "638e0c45beab9b9dec40d898013cc9afd4666f49e45e09ec13dc9ef57046cbb0",
+      "symbols": {
+        "Edge": {
+          "line": 5,
+          "end": 7,
+          "kind": "class"
+        },
+        "Topology": {
+          "line": 9,
+          "end": 16,
+          "kind": "class"
+        },
+        "Topology.__init__": {
+          "line": 10,
+          "end": 16,
+          "kind": "function"
+        }
+      },
+      "role": "연결 이름과 방향을 저장하는 보조 구조. S0 조립은 builder가 수행."
+    },
+    "models/_inputs.py": {
+      "sha256": "e37365732702546a4a75e606e4d836c37d539478de2b99a3d46a870b3fab888c",
+      "symbols": {
+        "ModelInputMissing": {
+          "line": 12,
+          "end": 13,
+          "kind": "class"
+        },
+        "require": {
+          "line": 16,
+          "end": 25,
+          "kind": "function"
+        }
+      },
+      "role": "필수 입력 검사와 ModelInputMissing 예외."
+    },
+    "models/boundary/boundary.py": {
+      "sha256": "8f1479237a9d4e1707ae8852dd20a8f4d3497fb674ce149ccba2159225032ae4",
+      "symbols": {
+        "Boundary": {
+          "line": 7,
+          "end": 16,
+          "kind": "class"
+        },
+        "Boundary.__init__": {
+          "line": 8,
+          "end": 10,
+          "kind": "function"
+        },
+        "Boundary.register": {
+          "line": 12,
+          "end": 13,
+          "kind": "function"
+        },
+        "Boundary.residual": {
+          "line": 15,
+          "end": 16,
+          "kind": "function"
+        }
+      },
+      "role": "일반 외부 경계의 미구현 골격. S0는 system.boundaries를 사용."
+    },
+    "models/compressor/coastdown.py": {
+      "sha256": "86a23a610a81a21789efb8394a5c28f70db9f2be037a81d71f20e33d47f43944",
+      "symbols": {
+        "CompressorCoastdown": {
+          "line": 5,
+          "end": 8,
+          "kind": "class"
+        },
+        "CompressorCoastdown.evaluate": {
+          "line": 6,
+          "end": 8,
+          "kind": "function"
+        }
+      },
+      "role": "감속 모델의 Protocol만 정의. 관성 감속은 미구현."
+    },
+    "models/compressor/compressor.py": {
+      "sha256": "d0997260b8f42df2ec73bedbd4c5384c9083a42d4fa1828dc8d2b1ff58df29fb",
+      "symbols": {
+        "Compressor": {
+          "line": 32,
+          "end": 158,
+          "kind": "class"
+        },
+        "Compressor.__init__": {
+          "line": 35,
+          "end": 49,
+          "kind": "function"
+        },
+        "Compressor._check": {
+          "line": 51,
+          "end": 73,
+          "kind": "function"
+        },
+        "Compressor._pk": {
+          "line": 75,
+          "end": 76,
+          "kind": "function"
+        },
+        "Compressor.register": {
+          "line": 79,
+          "end": 91,
+          "kind": "function"
+        },
+        "Compressor.ports": {
+          "line": 93,
+          "end": 96,
+          "kind": "function"
+        },
+        "Compressor.heat_to_helium": {
+          "line": 99,
+          "end": 103,
+          "kind": "function"
+        },
+        "Compressor.pressure_rise": {
+          "line": 105,
+          "end": 116,
+          "kind": "function"
+        },
+        "Compressor.residual": {
+          "line": 118,
+          "end": 131,
+          "kind": "function"
+        },
+        "Compressor.residual_ids": {
+          "line": 133,
+          "end": 140,
+          "kind": "function"
+        },
+        "Compressor.residual_scales": {
+          "line": 142,
+          "end": 151,
+          "kind": "function"
+        },
+        "Compressor.outputs": {
+          "line": 153,
+          "end": 158,
+          "kind": "function"
+        }
+      },
+      "role": "순환기 유량 또는 성능 관계와 He heat input. S0는 유량 지정."
+    },
+    "models/compressor/performance.py": {
+      "sha256": "28bcd76a784154b0b540334834580d3d3cbfbb0c1e5028ad776775d486b5ef74",
+      "symbols": {
+        "CompressorPerformance": {
+          "line": 10,
+          "end": 13,
+          "kind": "class"
+        },
+        "CompressorPerformance.evaluate": {
+          "line": 11,
+          "end": 13,
+          "kind": "function"
+        },
+        "QuadraticPerformance": {
+          "line": 17,
+          "end": 52,
+          "kind": "class"
+        },
+        "QuadraticPerformance.__post_init__": {
+          "line": 36,
+          "end": 43,
+          "kind": "function"
+        },
+        "QuadraticPerformance.evaluate": {
+          "line": 45,
+          "end": 52,
+          "kind": "function"
+        }
+      },
+      "role": "성능 모델 인터페이스와 QuadraticPerformance. S0 지정 유량 경로와 구분."
+    },
+    "models/core/core.py": {
+      "sha256": "1c7785755daeccc8715b74a6d9eb00f0065edaeb6e684a417534f40af1668c9e",
+      "symbols": {
+        "Core": {
+          "line": 9,
+          "end": 108,
+          "kind": "class"
+        },
+        "Core.__init__": {
+          "line": 16,
+          "end": 24,
+          "kind": "function"
+        },
+        "Core._require_parts": {
+          "line": 26,
+          "end": 34,
+          "kind": "function"
+        },
+        "Core.register": {
+          "line": 36,
+          "end": 48,
+          "kind": "function"
+        },
+        "Core.residual": {
+          "line": 50,
+          "end": 72,
+          "kind": "function"
+        },
+        "Core.ports": {
+          "line": 74,
+          "end": 77,
+          "kind": "function"
+        },
+        "Core.residual_ids": {
+          "line": 79,
+          "end": 86,
+          "kind": "function"
+        },
+        "Core.residual_scales": {
+          "line": 88,
+          "end": 95,
+          "kind": "function"
+        },
+        "Core.outputs": {
+          "line": 97,
+          "end": 108,
+          "kind": "function"
+        }
+      },
+      "role": "유체 고체 출력 결합을 모으는 노심 상위 Component."
+    },
+    "models/core/coupling.py": {
+      "sha256": "5e6532dd1696b985db5e276e9783c207c443fcf6b876343657b3d8e3f1deef05",
+      "symbols": {
+        "CoreCoupling": {
+          "line": 25,
+          "end": 28,
+          "kind": "class"
+        },
+        "CoreCoupling.evaluate": {
+          "line": 26,
+          "end": 28,
+          "kind": "function"
+        },
+        "UnitCellCoreCoupling": {
+          "line": 42,
+          "end": 107,
+          "kind": "class"
+        },
+        "UnitCellCoreCoupling.__init__": {
+          "line": 45,
+          "end": 69,
+          "kind": "function"
+        },
+        "UnitCellCoreCoupling._h": {
+          "line": 71,
+          "end": 78,
+          "kind": "function"
+        },
+        "UnitCellCoreCoupling.evaluate": {
+          "line": 80,
+          "end": 107,
+          "kind": "function"
+        }
+      },
+      "role": "동일 trial의 유체 고체 열전달률을 보존적으로 계산."
+    },
+    "models/core/fluid.py": {
+      "sha256": "94098610f9d15406e56d1047845830bb4279585dfb292a56d9662c47a2999d8e",
+      "symbols": {
+        "CoreFluid": {
+          "line": 36,
+          "end": 44,
+          "kind": "class"
+        },
+        "CoreFluid.register": {
+          "line": 37,
+          "end": 37,
+          "kind": "function"
+        },
+        "CoreFluid.residual": {
+          "line": 38,
+          "end": 40,
+          "kind": "function"
+        },
+        "CoreFluid.ports": {
+          "line": 41,
+          "end": 41,
+          "kind": "function"
+        },
+        "CoreFluid.residual_ids": {
+          "line": 42,
+          "end": 42,
+          "kind": "function"
+        },
+        "CoreFluid.residual_scales": {
+          "line": 43,
+          "end": 43,
+          "kind": "function"
+        },
+        "CoreFluid.outputs": {
+          "line": 44,
+          "end": 44,
+          "kind": "function"
+        },
+        "_required": {
+          "line": 51,
+          "end": 55,
+          "kind": "function"
+        },
+        "_smooth_relu": {
+          "line": 58,
+          "end": 60,
+          "kind": "function"
+        },
+        "_Channel": {
+          "line": 63,
+          "end": 95,
+          "kind": "class"
+        },
+        "_Channel.__init__": {
+          "line": 66,
+          "end": 95,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid": {
+          "line": 98,
+          "end": 400,
+          "kind": "class"
+        },
+        "ParallelChannelCoreFluid.__init__": {
+          "line": 106,
+          "end": 171,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid._ck": {
+          "line": 174,
+          "end": 175,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid._pk": {
+          "line": 177,
+          "end": 178,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid.cell_order": {
+          "line": 181,
+          "end": 183,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid.register": {
+          "line": 186,
+          "end": 212,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid.ports": {
+          "line": 214,
+          "end": 218,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid._channel_state": {
+          "line": 221,
+          "end": 233,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid._face_terms": {
+          "line": 235,
+          "end": 239,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid.face_pressure_terms": {
+          "line": 241,
+          "end": 255,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid._momentum": {
+          "line": 257,
+          "end": 272,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid.residual": {
+          "line": 275,
+          "end": 319,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid.residual_ids": {
+          "line": 321,
+          "end": 331,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid.residual_scales": {
+          "line": 333,
+          "end": 342,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid.helium_volumes": {
+          "line": 345,
+          "end": 346,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid.helium_inventory": {
+          "line": 348,
+          "end": 352,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid.coupling_state": {
+          "line": 354,
+          "end": 380,
+          "kind": "function"
+        },
+        "ParallelChannelCoreFluid.outputs": {
+          "line": 382,
+          "end": 400,
+          "kind": "function"
+        },
+        "initial_from_operation": {
+          "line": 403,
+          "end": 415,
+          "kind": "function"
+        }
+      },
+      "role": "평균 고온 우회 병렬 유로의 상태 등록과 보존 residual."
+    },
+    "models/core/power.py": {
+      "sha256": "a2644e034a9388d175df9b6476de9e9cfd1fe11caac3a784e2520cc7fe54f8dd",
+      "symbols": {
+        "CorePower": {
+          "line": 24,
+          "end": 27,
+          "kind": "class"
+        },
+        "CorePower.evaluate": {
+          "line": 25,
+          "end": 27,
+          "kind": "function"
+        },
+        "StatefulCorePower": {
+          "line": 30,
+          "end": 36,
+          "kind": "class"
+        },
+        "StatefulCorePower.register": {
+          "line": 33,
+          "end": 33,
+          "kind": "function"
+        },
+        "StatefulCorePower.residual": {
+          "line": 34,
+          "end": 34,
+          "kind": "function"
+        },
+        "StatefulCorePower.residual_ids": {
+          "line": 35,
+          "end": 35,
+          "kind": "function"
+        },
+        "StatefulCorePower.residual_scales": {
+          "line": 36,
+          "end": 36,
+          "kind": "function"
+        },
+        "SpecifiedCorePower": {
+          "line": 39,
+          "end": 79,
+          "kind": "class"
+        },
+        "SpecifiedCorePower.__init__": {
+          "line": 42,
+          "end": 70,
+          "kind": "function"
+        },
+        "SpecifiedCorePower.total": {
+          "line": 72,
+          "end": 76,
+          "kind": "function"
+        },
+        "SpecifiedCorePower.evaluate": {
+          "line": 78,
+          "end": 79,
+          "kind": "function"
+        }
+      },
+      "role": "출력 모델 인터페이스와 지정 출력의 축방향·유로별 배분."
+    },
+    "models/core/solid.py": {
+      "sha256": "5ba0f65a26947e9ef7d622b953cb35da141af9877eaa8bdd02ae56eeaefb4e21",
+      "symbols": {
+        "CoreSolid": {
+          "line": 37,
+          "end": 45,
+          "kind": "class"
+        },
+        "CoreSolid.register": {
+          "line": 38,
+          "end": 38,
+          "kind": "function"
+        },
+        "CoreSolid.residual": {
+          "line": 39,
+          "end": 41,
+          "kind": "function"
+        },
+        "CoreSolid.ports": {
+          "line": 42,
+          "end": 42,
+          "kind": "function"
+        },
+        "CoreSolid.residual_ids": {
+          "line": 43,
+          "end": 43,
+          "kind": "function"
+        },
+        "CoreSolid.residual_scales": {
+          "line": 44,
+          "end": 44,
+          "kind": "function"
+        },
+        "CoreSolid.outputs": {
+          "line": 45,
+          "end": 45,
+          "kind": "function"
+        },
+        "_req": {
+          "line": 63,
+          "end": 67,
+          "kind": "function"
+        },
+        "_Column": {
+          "line": 70,
+          "end": 114,
+          "kind": "class"
+        },
+        "_Column.__init__": {
+          "line": 73,
+          "end": 114,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid": {
+          "line": 117,
+          "end": 405,
+          "kind": "class"
+        },
+        "UnitCellCoreSolid.__init__": {
+          "line": 120,
+          "end": 171,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid._build_grid": {
+          "line": 174,
+          "end": 187,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid._state_key": {
+          "line": 189,
+          "end": 192,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.column": {
+          "line": 194,
+          "end": 198,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.register": {
+          "line": 201,
+          "end": 211,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.temperatures": {
+          "line": 213,
+          "end": 218,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid._ydot": {
+          "line": 220,
+          "end": 224,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid._gap_pressure": {
+          "line": 227,
+          "end": 232,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid._r_web": {
+          "line": 234,
+          "end": 235,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.fuel_block_conductance": {
+          "line": 237,
+          "end": 245,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.wall_conductance": {
+          "line": 247,
+          "end": 250,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid._block_k": {
+          "line": 252,
+          "end": 253,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid._edges": {
+          "line": 255,
+          "end": 314,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid._edges.shell": {
+          "line": 280,
+          "end": 281,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.conduction_net": {
+          "line": 316,
+          "end": 323,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.heat_capacity": {
+          "line": 325,
+          "end": 339,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.external_rate": {
+          "line": 341,
+          "end": 354,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.residual": {
+          "line": 357,
+          "end": 364,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.residual_ids": {
+          "line": 366,
+          "end": 368,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.residual_scales": {
+          "line": 370,
+          "end": 371,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.ports": {
+          "line": 373,
+          "end": 377,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.compact_center_temperatures": {
+          "line": 380,
+          "end": 388,
+          "kind": "function"
+        },
+        "UnitCellCoreSolid.outputs": {
+          "line": 390,
+          "end": 405,
+          "kind": "function"
+        }
+      },
+      "role": "컴팩트 블록 반사체 배럴의 온도 상태 및 전도 residual."
+    },
+    "models/heat_exchanger/coupling.py": {
+      "sha256": "15bd67954d5b5c568598dda68cc9fddd53631e57448bb6a598cdf5970b0fb1df",
+      "symbols": {
+        "SG0Coupling": {
+          "line": 13,
+          "end": 25,
+          "kind": "class"
+        },
+        "SG0Coupling.__init__": {
+          "line": 14,
+          "end": 16,
+          "kind": "function"
+        },
+        "SG0Coupling.heat_removed": {
+          "line": 18,
+          "end": 21,
+          "kind": "function"
+        },
+        "SG0Coupling.evaluate": {
+          "line": 23,
+          "end": 25,
+          "kind": "function"
+        }
+      },
+      "role": "SG0Coupling의 네 열전달률 배열을 계산."
+    },
+    "models/heat_exchanger/heat_exchanger.py": {
+      "sha256": "edf42acbd78fd8018e9ae27473f58c2a13e0d5808a2ac38087175850cb730b4d",
+      "symbols": {
+        "HeatExchanger": {
+          "line": 14,
+          "end": 126,
+          "kind": "class"
+        },
+        "HeatExchanger.__init__": {
+          "line": 22,
+          "end": 31,
+          "kind": "function"
+        },
+        "HeatExchanger._parts": {
+          "line": 33,
+          "end": 46,
+          "kind": "function"
+        },
+        "HeatExchanger.register": {
+          "line": 48,
+          "end": 50,
+          "kind": "function"
+        },
+        "HeatExchanger.residual": {
+          "line": 52,
+          "end": 81,
+          "kind": "function"
+        },
+        "HeatExchanger.ports": {
+          "line": 83,
+          "end": 94,
+          "kind": "function"
+        },
+        "HeatExchanger.residual_ids": {
+          "line": 96,
+          "end": 97,
+          "kind": "function"
+        },
+        "HeatExchanger.residual_scales": {
+          "line": 99,
+          "end": 100,
+          "kind": "function"
+        },
+        "HeatExchanger._metadata": {
+          "line": 102,
+          "end": 114,
+          "kind": "function"
+        },
+        "HeatExchanger.outputs": {
+          "line": 116,
+          "end": 126,
+          "kind": "function"
+        }
+      },
+      "role": "He 벽 2차측과 결합을 모으는 SG 상위 Component."
+    },
+    "models/heat_exchanger/helium_side.py": {
+      "sha256": "c7bb97e67a31f781755d8466f537be0839c422c7f02cf6650a923037f5e0c4ec",
+      "symbols": {
+        "HeliumSide": {
+          "line": 26,
+          "end": 34,
+          "kind": "class"
+        },
+        "HeliumSide.register": {
+          "line": 27,
+          "end": 27,
+          "kind": "function"
+        },
+        "HeliumSide.residual": {
+          "line": 28,
+          "end": 30,
+          "kind": "function"
+        },
+        "HeliumSide.ports": {
+          "line": 31,
+          "end": 31,
+          "kind": "function"
+        },
+        "HeliumSide.residual_ids": {
+          "line": 32,
+          "end": 32,
+          "kind": "function"
+        },
+        "HeliumSide.residual_scales": {
+          "line": 33,
+          "end": 33,
+          "kind": "function"
+        },
+        "HeliumSide.outputs": {
+          "line": 34,
+          "end": 34,
+          "kind": "function"
+        },
+        "SGHeliumSide": {
+          "line": 37,
+          "end": 105,
+          "kind": "class"
+        },
+        "SGHeliumSide.__init__": {
+          "line": 40,
+          "end": 67,
+          "kind": "function"
+        },
+        "SGHeliumSide.register": {
+          "line": 70,
+          "end": 71,
+          "kind": "function"
+        },
+        "SGHeliumSide.residual": {
+          "line": 73,
+          "end": 74,
+          "kind": "function"
+        },
+        "SGHeliumSide.ports": {
+          "line": 76,
+          "end": 77,
+          "kind": "function"
+        },
+        "SGHeliumSide.residual_ids": {
+          "line": 79,
+          "end": 80,
+          "kind": "function"
+        },
+        "SGHeliumSide.residual_scales": {
+          "line": 82,
+          "end": 83,
+          "kind": "function"
+        },
+        "SGHeliumSide.outputs": {
+          "line": 85,
+          "end": 88,
+          "kind": "function"
+        },
+        "SGHeliumSide.helium_volumes": {
+          "line": 91,
+          "end": 92,
+          "kind": "function"
+        },
+        "SGHeliumSide.helium_inventory": {
+          "line": 94,
+          "end": 95,
+          "kind": "function"
+        },
+        "SGHeliumSide.coupling_state": {
+          "line": 97,
+          "end": 98,
+          "kind": "function"
+        },
+        "SGHeliumSide.face_pressure_terms": {
+          "line": 100,
+          "end": 101,
+          "kind": "function"
+        },
+        "SGHeliumSide.h_key": {
+          "line": 104,
+          "end": 105,
+          "kind": "function"
+        }
+      },
+      "role": "SG He 격자 및 면적. 유로 계산은 Piping 구현 활용."
+    },
+    "models/heat_exchanger/secondary_side.py": {
+      "sha256": "5d64434806620578a4811b8670c78da27dc2931eae84dd4471217e655e184024",
+      "symbols": {
+        "SecondarySide": {
+          "line": 21,
+          "end": 29,
+          "kind": "class"
+        },
+        "SecondarySide.register": {
+          "line": 22,
+          "end": 22,
+          "kind": "function"
+        },
+        "SecondarySide.residual": {
+          "line": 23,
+          "end": 25,
+          "kind": "function"
+        },
+        "SecondarySide.ports": {
+          "line": 26,
+          "end": 26,
+          "kind": "function"
+        },
+        "SecondarySide.residual_ids": {
+          "line": 27,
+          "end": 27,
+          "kind": "function"
+        },
+        "SecondarySide.residual_scales": {
+          "line": 28,
+          "end": 28,
+          "kind": "function"
+        },
+        "SecondarySide.outputs": {
+          "line": 29,
+          "end": 29,
+          "kind": "function"
+        },
+        "FixedTemperatureWaterSink": {
+          "line": 32,
+          "end": 100,
+          "kind": "class"
+        },
+        "FixedTemperatureWaterSink.__init__": {
+          "line": 35,
+          "end": 60,
+          "kind": "function"
+        },
+        "FixedTemperatureWaterSink.calibrating": {
+          "line": 63,
+          "end": 64,
+          "kind": "function"
+        },
+        "FixedTemperatureWaterSink.U_key": {
+          "line": 67,
+          "end": 68,
+          "kind": "function"
+        },
+        "FixedTemperatureWaterSink.U": {
+          "line": 70,
+          "end": 74,
+          "kind": "function"
+        },
+        "FixedTemperatureWaterSink.register": {
+          "line": 76,
+          "end": 78,
+          "kind": "function"
+        },
+        "FixedTemperatureWaterSink.residual": {
+          "line": 80,
+          "end": 84,
+          "kind": "function"
+        },
+        "FixedTemperatureWaterSink.ports": {
+          "line": 86,
+          "end": 87,
+          "kind": "function"
+        },
+        "FixedTemperatureWaterSink.residual_ids": {
+          "line": 89,
+          "end": 90,
+          "kind": "function"
+        },
+        "FixedTemperatureWaterSink.residual_scales": {
+          "line": 92,
+          "end": 93,
+          "kind": "function"
+        },
+        "FixedTemperatureWaterSink.outputs": {
+          "line": 95,
+          "end": 100,
+          "kind": "function"
+        }
+      },
+      "role": "고정 물 온도 heat sink. 정상 U 보정과 과도 U 고정."
+    },
+    "models/heat_exchanger/wall.py": {
+      "sha256": "06bc61f388b7ad9a31c40d9d39426baa6b2b47079ac91efea4a88ce2fb54b3ad",
+      "symbols": {
+        "SGWall": {
+          "line": 13,
+          "end": 20,
+          "kind": "class"
+        },
+        "SGWall.register": {
+          "line": 14,
+          "end": 14,
+          "kind": "function"
+        },
+        "SGWall.residual": {
+          "line": 15,
+          "end": 17,
+          "kind": "function"
+        },
+        "SGWall.residual_ids": {
+          "line": 18,
+          "end": 18,
+          "kind": "function"
+        },
+        "SGWall.residual_scales": {
+          "line": 19,
+          "end": 19,
+          "kind": "function"
+        },
+        "SGWall.outputs": {
+          "line": 20,
+          "end": 20,
+          "kind": "function"
+        },
+        "NoStorageWall": {
+          "line": 23,
+          "end": 49,
+          "kind": "class"
+        },
+        "NoStorageWall.__init__": {
+          "line": 26,
+          "end": 28,
+          "kind": "function"
+        },
+        "NoStorageWall.register": {
+          "line": 30,
+          "end": 31,
+          "kind": "function"
+        },
+        "NoStorageWall.residual": {
+          "line": 33,
+          "end": 40,
+          "kind": "function"
+        },
+        "NoStorageWall.residual_ids": {
+          "line": 42,
+          "end": 43,
+          "kind": "function"
+        },
+        "NoStorageWall.residual_scales": {
+          "line": 45,
+          "end": 46,
+          "kind": "function"
+        },
+        "NoStorageWall.outputs": {
+          "line": 48,
+          "end": 49,
+          "kind": "function"
+        }
+      },
+      "role": "관벽 인터페이스와 축열을 계산하지 않는 NoStorageWall. 관벽 온도 상태 없음."
+    },
+    "models/piping/piping.py": {
+      "sha256": "68d43e16fe51c00d67cf83850858016987ce0ff720c8c8f792a91716a5dab5ac",
+      "symbols": {
+        "Piping": {
+          "line": 28,
+          "end": 244,
+          "kind": "class"
+        },
+        "Piping.__init__": {
+          "line": 31,
+          "end": 48,
+          "kind": "function"
+        },
+        "Piping._setup": {
+          "line": 51,
+          "end": 94,
+          "kind": "function"
+        },
+        "Piping._require_ready": {
+          "line": 96,
+          "end": 101,
+          "kind": "function"
+        },
+        "Piping._pk": {
+          "line": 103,
+          "end": 104,
+          "kind": "function"
+        },
+        "Piping.register": {
+          "line": 107,
+          "end": 121,
+          "kind": "function"
+        },
+        "Piping.ports": {
+          "line": 123,
+          "end": 126,
+          "kind": "function"
+        },
+        "Piping._state": {
+          "line": 129,
+          "end": 142,
+          "kind": "function"
+        },
+        "Piping.wall_heat": {
+          "line": 144,
+          "end": 150,
+          "kind": "function"
+        },
+        "Piping.residual": {
+          "line": 152,
+          "end": 154,
+          "kind": "function"
+        },
+        "Piping.residual_with_heat": {
+          "line": 156,
+          "end": 180,
+          "kind": "function"
+        },
+        "Piping._face_terms": {
+          "line": 182,
+          "end": 185,
+          "kind": "function"
+        },
+        "Piping.face_pressure_terms": {
+          "line": 187,
+          "end": 194,
+          "kind": "function"
+        },
+        "Piping.residual_ids": {
+          "line": 196,
+          "end": 203,
+          "kind": "function"
+        },
+        "Piping.residual_scales": {
+          "line": 205,
+          "end": 211,
+          "kind": "function"
+        },
+        "Piping.helium_volumes": {
+          "line": 214,
+          "end": 216,
+          "kind": "function"
+        },
+        "Piping.helium_inventory": {
+          "line": 218,
+          "end": 220,
+          "kind": "function"
+        },
+        "Piping.coupling_state": {
+          "line": 222,
+          "end": 234,
+          "kind": "function"
+        },
+        "Piping.outputs": {
+          "line": 236,
+          "end": 244,
+          "kind": "function"
+        }
+      },
+      "role": "1D He 유로. 셀 상태 면 유량 포트와 압력손실."
+    },
+    "models/plenum/plenum.py": {
+      "sha256": "56acd3ca6b4427be6095457e8ca9920c57bcbf3317ebef3d758f806fc1c73f17",
+      "symbols": {
+        "Plenum": {
+          "line": 26,
+          "end": 173,
+          "kind": "class"
+        },
+        "Plenum.__init__": {
+          "line": 29,
+          "end": 46,
+          "kind": "function"
+        },
+        "Plenum._setup": {
+          "line": 48,
+          "end": 71,
+          "kind": "function"
+        },
+        "Plenum._require_ready": {
+          "line": 73,
+          "end": 78,
+          "kind": "function"
+        },
+        "Plenum.port_name": {
+          "line": 80,
+          "end": 81,
+          "kind": "function"
+        },
+        "Plenum.port": {
+          "line": 83,
+          "end": 85,
+          "kind": "function"
+        },
+        "Plenum._pk": {
+          "line": 87,
+          "end": 88,
+          "kind": "function"
+        },
+        "Plenum.register": {
+          "line": 91,
+          "end": 104,
+          "kind": "function"
+        },
+        "Plenum.ports": {
+          "line": 106,
+          "end": 109,
+          "kind": "function"
+        },
+        "Plenum.residual": {
+          "line": 112,
+          "end": 136,
+          "kind": "function"
+        },
+        "Plenum.residual_ids": {
+          "line": 138,
+          "end": 147,
+          "kind": "function"
+        },
+        "Plenum.residual_scales": {
+          "line": 149,
+          "end": 158,
+          "kind": "function"
+        },
+        "Plenum.helium_volumes": {
+          "line": 161,
+          "end": 163,
+          "kind": "function"
+        },
+        "Plenum.helium_inventory": {
+          "line": 165,
+          "end": 167,
+          "kind": "function"
+        },
+        "Plenum.outputs": {
+          "line": 169,
+          "end": 173,
+          "kind": "function"
+        }
+      },
+      "role": "0D 혼합과 포트. 폐루프 지정 플레넘이 공유압 소유."
+    },
+    "models/rccs/rccs.py": {
+      "sha256": "73a05a3b88cc31049b22749d68ffedc5a69fd9a9b0b65d1ca017a1104bee2a44",
+      "symbols": {
+        "RCCS": {
+          "line": 22,
+          "end": 31,
+          "kind": "class"
+        },
+        "RCCS.__init__": {
+          "line": 23,
+          "end": 25,
+          "kind": "function"
+        },
+        "RCCS.register": {
+          "line": 27,
+          "end": 28,
+          "kind": "function"
+        },
+        "RCCS.residual": {
+          "line": 30,
+          "end": 31,
+          "kind": "function"
+        },
+        "RCCS0Sink": {
+          "line": 34,
+          "end": 66,
+          "kind": "class"
+        },
+        "RCCS0Sink.__init__": {
+          "line": 37,
+          "end": 54,
+          "kind": "function"
+        },
+        "RCCS0Sink.heat_removed": {
+          "line": 56,
+          "end": 59,
+          "kind": "function"
+        },
+        "RCCS0Sink.transfer": {
+          "line": 61,
+          "end": 63,
+          "kind": "function"
+        },
+        "RCCS0Sink.link": {
+          "line": 65,
+          "end": 66,
+          "kind": "function"
+        }
+      },
+      "role": "RCCS0Sink 열링크 구현과 상위 골격. 공기 순환 미구현."
+    },
+    "models/thermal_link.py": {
+      "sha256": "7f98ab2ab3bfdd30afa804bdebc153ee2a9db6a403537e33eadf14ab3fe9af0e",
+      "symbols": {
+        "HeatExchange": {
+          "line": 8,
+          "end": 10,
+          "kind": "class"
+        },
+        "ThermalLink": {
+          "line": 13,
+          "end": 38,
+          "kind": "class"
+        },
+        "ThermalLink.__init__": {
+          "line": 16,
+          "end": 20,
+          "kind": "function"
+        },
+        "ThermalLink.rate_keys": {
+          "line": 23,
+          "end": 25,
+          "kind": "function"
+        },
+        "ThermalLink.evaluate": {
+          "line": 27,
+          "end": 38,
+          "kind": "function"
+        }
+      },
+      "role": "독립 온도 사이의 보존 열전달률. 평가마다 양쪽 heat input 배열 제공."
+    },
+    "models/vessel/vessel.py": {
+      "sha256": "211e3395d7706d3fbee67de6145e16148c5dde98b855e812a90dc3620734e414",
+      "symbols": {
+        "axial_overlap_matrix": {
+          "line": 25,
+          "end": 31,
+          "kind": "function"
+        },
+        "Vessel": {
+          "line": 34,
+          "end": 139,
+          "kind": "class"
+        },
+        "Vessel.__init__": {
+          "line": 37,
+          "end": 65,
+          "kind": "function"
+        },
+        "Vessel._require": {
+          "line": 67,
+          "end": 70,
+          "kind": "function"
+        },
+        "Vessel.T_key": {
+          "line": 73,
+          "end": 74,
+          "kind": "function"
+        },
+        "Vessel.register": {
+          "line": 76,
+          "end": 78,
+          "kind": "function"
+        },
+        "Vessel.ports": {
+          "line": 80,
+          "end": 87,
+          "kind": "function"
+        },
+        "Vessel.heat_capacity": {
+          "line": 89,
+          "end": 92,
+          "kind": "function"
+        },
+        "Vessel.conduction_net": {
+          "line": 94,
+          "end": 104,
+          "kind": "function"
+        },
+        "Vessel.link_heat": {
+          "line": 106,
+          "end": 117,
+          "kind": "function"
+        },
+        "Vessel.residual": {
+          "line": 119,
+          "end": 123,
+          "kind": "function"
+        },
+        "Vessel.residual_ids": {
+          "line": 125,
+          "end": 126,
+          "kind": "function"
+        },
+        "Vessel.residual_scales": {
+          "line": 128,
+          "end": 129,
+          "kind": "function"
+        },
+        "Vessel.outputs": {
+          "line": 131,
+          "end": 139,
+          "kind": "function"
+        },
+        "SurfaceFluidConvection": {
+          "line": 142,
+          "end": 191,
+          "kind": "class"
+        },
+        "SurfaceFluidConvection.__init__": {
+          "line": 152,
+          "end": 165,
+          "kind": "function"
+        },
+        "SurfaceFluidConvection.link": {
+          "line": 167,
+          "end": 168,
+          "kind": "function"
+        },
+        "SurfaceFluidConvection._h": {
+          "line": 170,
+          "end": 175,
+          "kind": "function"
+        },
+        "SurfaceFluidConvection.transfer": {
+          "line": 177,
+          "end": 191,
+          "kind": "function"
+        },
+        "helium_gap_conductance": {
+          "line": 194,
+          "end": 204,
+          "kind": "function"
+        },
+        "helium_gap_conductance.conductance": {
+          "line": 199,
+          "end": 203,
+          "kind": "function"
+        }
+      },
+      "role": "RPV 측벽 축열과 축전도 및 격자 겹침 열매핑."
+    },
+    "physics/flow.py": {
+      "sha256": "ac6a9bf4a92e61a5177627582d74809e80989b25f0e1031a5c776e52578fb1d0",
+      "symbols": {
+        "_f": {
+          "line": 33,
+          "end": 34,
+          "kind": "function"
+        },
+        "_out": {
+          "line": 37,
+          "end": 38,
+          "kind": "function"
+        },
+        "smooth_upwind": {
+          "line": 42,
+          "end": 45,
+          "kind": "function"
+        },
+        "face_enthalpies": {
+          "line": 48,
+          "end": 57,
+          "kind": "function"
+        },
+        "smooth_positive": {
+          "line": 60,
+          "end": 64,
+          "kind": "function"
+        },
+        "port_inflows_from_faces": {
+          "line": 67,
+          "end": 70,
+          "kind": "function"
+        },
+        "face_flow_state_kind": {
+          "line": 73,
+          "end": 77,
+          "kind": "function"
+        },
+        "mass_residual": {
+          "line": 81,
+          "end": 83,
+          "kind": "function"
+        },
+        "energy_residual": {
+          "line": 86,
+          "end": 90,
+          "kind": "function"
+        },
+        "cell_residuals": {
+          "line": 93,
+          "end": 110,
+          "kind": "function"
+        },
+        "energy_flux_balance": {
+          "line": 113,
+          "end": 116,
+          "kind": "function"
+        },
+        "momentum_residual": {
+          "line": 120,
+          "end": 131,
+          "kind": "function"
+        },
+        "face_inertia_length": {
+          "line": 134,
+          "end": 136,
+          "kind": "function"
+        },
+        "_check_shapes": {
+          "line": 140,
+          "end": 144,
+          "kind": "function"
+        }
+      },
+      "role": "질량 enthalpy 운동량 residual과 유량 방향에 따른 면 enthalpy."
+    },
+    "physics/heat_transfer/_checks.py": {
+      "sha256": "dbfafef67abf8b2608bc36e330277201dc102477acca96552462b3de6fc49086",
+      "symbols": {
+        "as_float": {
+          "line": 12,
+          "end": 13,
+          "kind": "function"
+        },
+        "out": {
+          "line": 16,
+          "end": 18,
+          "kind": "function"
+        },
+        "require_geometry": {
+          "line": 21,
+          "end": 27,
+          "kind": "function"
+        },
+        "require_coefficient": {
+          "line": 30,
+          "end": 37,
+          "kind": "function"
+        },
+        "bad_temperature": {
+          "line": 40,
+          "end": 45,
+          "kind": "function"
+        },
+        "mask": {
+          "line": 48,
+          "end": 52,
+          "kind": "function"
+        }
+      },
+      "role": "열전달 커널의 배열 형상 유한값 및 양수 조건 검사."
+    },
+    "physics/heat_transfer/base.py": {
+      "sha256": "d8872ee6f025160ab56a81aba1e73bf89b551354753aa0373f81cab010f7ba73",
+      "symbols": {
+        "conduction": {
+          "line": 9,
+          "end": 12,
+          "kind": "function"
+        },
+        "convection": {
+          "line": 15,
+          "end": 18,
+          "kind": "function"
+        },
+        "radiation": {
+          "line": 21,
+          "end": 24,
+          "kind": "function"
+        },
+        "heat_transfer_coefficient": {
+          "line": 27,
+          "end": 30,
+          "kind": "function"
+        }
+      },
+      "role": "전도 대류 복사 및 Nu 변환의 호환 진입점."
+    },
+    "physics/heat_transfer/conduction.py": {
+      "sha256": "5c927031f2837f81271dc82db51ca95a2af4af82664a56655c0bfa59693754b6",
+      "symbols": {
+        "evaluate": {
+          "line": 12,
+          "end": 19,
+          "kind": "function"
+        }
+      },
+      "role": "전도 열전달률 계산 커널."
+    },
+    "physics/heat_transfer/convection.py": {
+      "sha256": "e29db6845d66866a48298586b6cbb4bdd307a8c2e256952bdede8fb07658f812",
+      "symbols": {
+        "evaluate": {
+          "line": 11,
+          "end": 17,
+          "kind": "function"
+        },
+        "coefficient_from_nusselt": {
+          "line": 20,
+          "end": 25,
+          "kind": "function"
+        }
+      },
+      "role": "대류 열전달률과 Nu에서 열전달계수로의 변환."
+    },
+    "physics/heat_transfer/correlations.py": {
+      "sha256": "76a50510a697abbf957db51b58361f1e6af0597c89f24a9a844fb05ea7655ad3",
+      "symbols": {
+        "_state_value": {
+          "line": 45,
+          "end": 49,
+          "kind": "function"
+        },
+        "_require_positive_state": {
+          "line": 52,
+          "end": 56,
+          "kind": "function"
+        },
+        "McEligotConvection": {
+          "line": 60,
+          "end": 153,
+          "kind": "class"
+        },
+        "McEligotConvection.__post_init__": {
+          "line": 79,
+          "end": 88,
+          "kind": "function"
+        },
+        "McEligotConvection._laminar": {
+          "line": 90,
+          "end": 94,
+          "kind": "function"
+        },
+        "McEligotConvection.evaluate": {
+          "line": 96,
+          "end": 147,
+          "kind": "function"
+        },
+        "McEligotConvection.nusselt": {
+          "line": 149,
+          "end": 150,
+          "kind": "function"
+        },
+        "McEligotConvection.coefficient": {
+          "line": 152,
+          "end": 153,
+          "kind": "function"
+        },
+        "make_convection_correlation": {
+          "line": 156,
+          "end": 161,
+          "kind": "function"
+        }
+      },
+      "role": "McEligot 대류와 층류 천이 자연대류 보정."
+    },
+    "physics/heat_transfer/radiation.py": {
+      "sha256": "3152575b0dde86b023fd592274c32a2d17a65b1a6fef63d171238442a07b1f02",
+      "symbols": {
+        "evaluate": {
+          "line": 14,
+          "end": 21,
+          "kind": "function"
+        },
+        "effective_emissivity_gray_enclosure": {
+          "line": 24,
+          "end": 36,
+          "kind": "function"
+        }
+      },
+      "role": "복사 열전달률과 회색 밀폐면 유효 방사율."
+    },
+    "physics/heat_transfer/sg_correlations.py": {
+      "sha256": "8293a397a71f88370a0f6978a1792f960754b61cabf2bcfafaf65e8a30546266",
+      "symbols": {
+        "SGHeliumCrossflow": {
+          "line": 6,
+          "end": 7,
+          "kind": "class"
+        }
+      },
+      "role": "SG He 교차류 상관식 인터페이스. 검증된 기본 구현 없음."
+    },
+    "physics/heat_transfer/solid_properties.py": {
+      "sha256": "ad0641827bdb8646ecbba83f83321f6d92a3f3d4b045d4643629a46024ec84f8",
+      "symbols": {
+        "R1SolidProperties": {
+          "line": 27,
+          "end": 89,
+          "kind": "class"
+        },
+        "R1SolidProperties.__init__": {
+          "line": 30,
+          "end": 53,
+          "kind": "function"
+        },
+        "R1SolidProperties._check": {
+          "line": 56,
+          "end": 58,
+          "kind": "function"
+        },
+        "R1SolidProperties.conductivity": {
+          "line": 60,
+          "end": 63,
+          "kind": "function"
+        },
+        "R1SolidProperties.cp": {
+          "line": 65,
+          "end": 75,
+          "kind": "function"
+        },
+        "R1SolidProperties.fixed_conductivity": {
+          "line": 77,
+          "end": 81,
+          "kind": "function"
+        },
+        "R1SolidProperties.density": {
+          "line": 83,
+          "end": 85,
+          "kind": "function"
+        },
+        "R1SolidProperties.emissivity": {
+          "line": 87,
+          "end": 89,
+          "kind": "function"
+        }
+      },
+      "role": "재료별 밀도 비열 전도도 방사율."
+    },
+    "physics/neutronics.py": {
+      "sha256": "8f58896e5285565c0a9bca8c006691bd19eefa1353e28ad6ad529eeabafad4e4",
+      "symbols": {},
+      "role": "점동특성 지발중성자 붕괴열 피드백의 미구현 파일."
+    },
+    "physics/pressure_loss.py": {
+      "sha256": "835e8bcc5c615f600adb09fb25eeba18351b571dad9d9dd9ba0d3ff18ba9bb52",
+      "symbols": {
+        "_f": {
+          "line": 39,
+          "end": 40,
+          "kind": "function"
+        },
+        "_out": {
+          "line": 43,
+          "end": 44,
+          "kind": "function"
+        },
+        "_geometry": {
+          "line": 47,
+          "end": 52,
+          "kind": "function"
+        },
+        "_state": {
+          "line": 55,
+          "end": 60,
+          "kind": "function"
+        },
+        "_flow": {
+          "line": 63,
+          "end": 64,
+          "kind": "function"
+        },
+        "reynolds": {
+          "line": 68,
+          "end": 72,
+          "kind": "function"
+        },
+        "churchill_f_re": {
+          "line": 75,
+          "end": 90,
+          "kind": "function"
+        },
+        "darcy_friction_factor": {
+          "line": 93,
+          "end": 97,
+          "kind": "function"
+        },
+        "friction_dp": {
+          "line": 101,
+          "end": 114,
+          "kind": "function"
+        },
+        "face_friction_dp": {
+          "line": 117,
+          "end": 129,
+          "kind": "function"
+        },
+        "smooth_abs": {
+          "line": 132,
+          "end": 136,
+          "kind": "function"
+        },
+        "direction_weight": {
+          "line": 139,
+          "end": 142,
+          "kind": "function"
+        },
+        "form_loss_dp": {
+          "line": 145,
+          "end": 154,
+          "kind": "function"
+        },
+        "sudden_expansion_K": {
+          "line": 157,
+          "end": 162,
+          "kind": "function"
+        },
+        "sudden_contraction_K": {
+          "line": 165,
+          "end": 174,
+          "kind": "function"
+        },
+        "gravity_dp": {
+          "line": 177,
+          "end": 181,
+          "kind": "function"
+        },
+        "face_gravity_dp": {
+          "line": 184,
+          "end": 186,
+          "kind": "function"
+        },
+        "acceleration_dp": {
+          "line": 189,
+          "end": 195,
+          "kind": "function"
+        },
+        "junction_acceleration_dp": {
+          "line": 198,
+          "end": 204,
+          "kind": "function"
+        },
+        "face_acceleration_dp": {
+          "line": 207,
+          "end": 219,
+          "kind": "function"
+        },
+        "plenum_boundary_acceleration_dp": {
+          "line": 222,
+          "end": 236,
+          "kind": "function"
+        },
+        "channel_face_terms": {
+          "line": 242,
+          "end": 289,
+          "kind": "function"
+        },
+        "mdot_epsilon": {
+          "line": 292,
+          "end": 297,
+          "kind": "function"
+        }
+      },
+      "role": "마찰 형상 중력 가속 항 및 면 압력손실 조합."
+    },
+    "physics/properties.py": {
+      "sha256": "2207808b7985144cd7d349f3efe588dfd1fd307400d55a5eb0b25834ba1b9c9d",
+      "symbols": {
+        "_float_array": {
+          "line": 48,
+          "end": 49,
+          "kind": "function"
+        },
+        "_out": {
+          "line": 52,
+          "end": 54,
+          "kind": "function"
+        },
+        "R1HeliumProperties": {
+          "line": 58,
+          "end": 192,
+          "kind": "class"
+        },
+        "R1HeliumProperties.__post_init__": {
+          "line": 74,
+          "end": 89,
+          "kind": "function"
+        },
+        "R1HeliumProperties.from_yaml": {
+          "line": 93,
+          "end": 113,
+          "kind": "function"
+        },
+        "R1HeliumProperties._p_T": {
+          "line": 116,
+          "end": 119,
+          "kind": "function"
+        },
+        "R1HeliumProperties._T_from_h": {
+          "line": 121,
+          "end": 122,
+          "kind": "function"
+        },
+        "R1HeliumProperties._mask": {
+          "line": 125,
+          "end": 128,
+          "kind": "function"
+        },
+        "R1HeliumProperties.temperature": {
+          "line": 131,
+          "end": 133,
+          "kind": "function"
+        },
+        "R1HeliumProperties.enthalpy": {
+          "line": 135,
+          "end": 137,
+          "kind": "function"
+        },
+        "R1HeliumProperties.density": {
+          "line": 139,
+          "end": 142,
+          "kind": "function"
+        },
+        "R1HeliumProperties.viscosity": {
+          "line": 144,
+          "end": 147,
+          "kind": "function"
+        },
+        "R1HeliumProperties.conductivity": {
+          "line": 149,
+          "end": 153,
+          "kind": "function"
+        },
+        "R1HeliumProperties.cp": {
+          "line": 155,
+          "end": 157,
+          "kind": "function"
+        },
+        "R1HeliumProperties.cv": {
+          "line": 159,
+          "end": 161,
+          "kind": "function"
+        },
+        "R1HeliumProperties.drho_dp": {
+          "line": 163,
+          "end": 166,
+          "kind": "function"
+        },
+        "R1HeliumProperties.drho_dh": {
+          "line": 168,
+          "end": 171,
+          "kind": "function"
+        },
+        "R1HeliumProperties.in_valid_range": {
+          "line": 174,
+          "end": 179,
+          "kind": "function"
+        },
+        "R1HeliumProperties.check_valid_range": {
+          "line": 181,
+          "end": 192,
+          "kind": "function"
+        },
+        "make_helium_properties": {
+          "line": 195,
+          "end": 199,
+          "kind": "function"
+        }
+      },
+      "role": "R1 이상기체 He 물성과 도함수. 상태를 등록하지 않는다."
+    },
+    "solvers/bdf.py": {
+      "sha256": "11b3d2b065478ac8d06dd657fbd9885cfb6ee8eed6fd21e1ff8f49c41f244da4",
+      "symbols": {
+        "coefficients": {
+          "line": 14,
+          "end": 18,
+          "kind": "function"
+        },
+        "bdf_derivative": {
+          "line": 21,
+          "end": 33,
+          "kind": "function"
+        },
+        "divided_differences": {
+          "line": 36,
+          "end": 42,
+          "kind": "function"
+        },
+        "bdf_predictor": {
+          "line": 45,
+          "end": 61,
+          "kind": "function"
+        }
+      },
+      "role": "고정 간격 계수 및 가변 간격 예측과 분할차분."
+    },
+    "solvers/dassl.py": {
+      "sha256": "27cd76ca0f7aa6bcc6987fdf4cd40a4f4f500ad2bf3d110a7b5510e16f832940",
+      "symbols": {
+        "IntegrationFailure": {
+          "line": 16,
+          "end": 17,
+          "kind": "class"
+        },
+        "IntegrationResult": {
+          "line": 21,
+          "end": 37,
+          "kind": "class"
+        },
+        "IntegrationResult.rejected_steps": {
+          "line": 35,
+          "end": 37,
+          "kind": "function"
+        },
+        "DASSL": {
+          "line": 40,
+          "end": 310,
+          "kind": "class"
+        },
+        "DASSL.__init__": {
+          "line": 43,
+          "end": 69,
+          "kind": "function"
+        },
+        "DASSL.solve": {
+          "line": 71,
+          "end": 219,
+          "kind": "function"
+        },
+        "DASSL._correct": {
+          "line": 221,
+          "end": 249,
+          "kind": "function"
+        },
+        "DASSL._correct.equations": {
+          "line": 227,
+          "end": 228,
+          "kind": "function"
+        },
+        "DASSL._correct.iteration_matrix": {
+          "line": 230,
+          "end": 231,
+          "kind": "function"
+        },
+        "DASSL._attempt_step": {
+          "line": 251,
+          "end": 292,
+          "kind": "function"
+        },
+        "DASSL._next_step": {
+          "line": 294,
+          "end": 310,
+          "kind": "function"
+        }
+      },
+      "role": "Python DASSL 방식 BDF 1~5차 적분과 스텝 수용 및 재시도."
+    },
+    "solvers/error_control.py": {
+      "sha256": "bfde124f42017995cf397217731224c3f85b4cc44a84a60bc77488bd1431f7d2",
+      "symbols": {
+        "error_weights": {
+          "line": 5,
+          "end": 14,
+          "kind": "function"
+        },
+        "weighted_rms_norm": {
+          "line": 17,
+          "end": 19,
+          "kind": "function"
+        },
+        "rms_norm": {
+          "line": 22,
+          "end": 27,
+          "kind": "function"
+        },
+        "step_factor": {
+          "line": 30,
+          "end": 34,
+          "kind": "function"
+        }
+      },
+      "role": "허용오차 가중치 RMS 노름 및 시간 간격 배율."
+    },
+    "solvers/initialization.py": {
+      "sha256": "16383b033c43aafed13044c114e59617674321e1ee0bea7c9c78e5ad7f6eb34e",
+      "symbols": {
+        "consistent_initialize": {
+          "line": 6,
+          "end": 35,
+          "kind": "function"
+        },
+        "consistent_initialize.fun": {
+          "line": 24,
+          "end": 28,
+          "kind": "function"
+        },
+        "solve_steady_state": {
+          "line": 38,
+          "end": 48,
+          "kind": "function"
+        }
+      },
+      "role": "미분 상태를 고정한 일치 초기화와 범용 정상해 함수."
+    },
+    "solvers/jacobian.py": {
+      "sha256": "f723917ed1670b6602c70adc2fda54816d38247e8debec8f28f359b21aa6b272",
+      "symbols": {
+        "finite_difference_jacobian": {
+          "line": 5,
+          "end": 43,
+          "kind": "function"
+        },
+        "_sparse_jacobian": {
+          "line": 46,
+          "end": 108,
+          "kind": "function"
+        },
+        "_sparse_jacobian.evaluate": {
+          "line": 68,
+          "end": 75,
+          "kind": "function"
+        }
+      },
+      "role": "밀집 유한차분 및 색상 그룹을 사용하는 희소 차분."
+    },
+    "solvers/linear_solver.py": {
+      "sha256": "93a0caba435b7b043431c2e9417abc2847143ec594faa77eb37aa67b5d1557cd",
+      "symbols": {
+        "LinearSolveFailure": {
+          "line": 7,
+          "end": 9,
+          "kind": "class"
+        },
+        "solve_linear": {
+          "line": 12,
+          "end": 24,
+          "kind": "function"
+        }
+      },
+      "role": "밀집 직접 풀이와 희소 LU 분해."
+    },
+    "solvers/newton.py": {
+      "sha256": "d9a56c95888d006aa60a082abc51997102c9cbd8afc63b3c7da28fc8ae48ebac",
+      "symbols": {
+        "NewtonFailure": {
+          "line": 9,
+          "end": 11,
+          "kind": "class"
+        },
+        "NewtonOptions": {
+          "line": 14,
+          "end": 19,
+          "kind": "class"
+        },
+        "NewtonResult": {
+          "line": 22,
+          "end": 26,
+          "kind": "class"
+        },
+        "newton_solve": {
+          "line": 28,
+          "end": 101,
+          "kind": "function"
+        }
+      },
+      "role": "residual 척도와 후퇴 선 탐색을 사용하는 Newton 풀이."
+    },
+    "validation/comparison.py": {
+      "sha256": "a44f93b645b99978f1588e0fbbac507bd823ec9b96d50bc20d8a7ea6da00cb8e",
+      "symbols": {
+        "rmse": {
+          "line": 4,
+          "end": 9,
+          "kind": "function"
+        }
+      },
+      "role": "RMSE 보조 함수. S0 실행 판정은 simulation.compare가 담당."
+    },
+    "validation/conservation.py": {
+      "sha256": "99067b1c91373b2112649d6964da2b3ac3741dcc48f94f8845833e4a546a89b9",
+      "symbols": {
+        "balance_residual": {
+          "line": 24,
+          "end": 26,
+          "kind": "function"
+        },
+        "_enthalpy_keys": {
+          "line": 32,
+          "end": 41,
+          "kind": "function"
+        },
+        "helium_mass": {
+          "line": 44,
+          "end": 46,
+          "kind": "function"
+        },
+        "stagnant_helium_mass": {
+          "line": 49,
+          "end": 69,
+          "kind": "function"
+        },
+        "helium_energy": {
+          "line": 72,
+          "end": 83,
+          "kind": "function"
+        },
+        "_sensible_energy": {
+          "line": 90,
+          "end": 97,
+          "kind": "function"
+        },
+        "solid_energy": {
+          "line": 100,
+          "end": 105,
+          "kind": "function"
+        },
+        "boundary_rates": {
+          "line": 111,
+          "end": 132,
+          "kind": "function"
+        },
+        "boundary_mass_flux": {
+          "line": 135,
+          "end": 139,
+          "kind": "function"
+        },
+        "steady_energy_balance": {
+          "line": 142,
+          "end": 146,
+          "kind": "function"
+        },
+        "_trapezoid": {
+          "line": 152,
+          "end": 154,
+          "kind": "function"
+        },
+        "transient_balance": {
+          "line": 157,
+          "end": 181,
+          "kind": "function"
+        }
+      },
+      "role": "He 질량 및 전체 에너지와 경계 유량의 보존 검산."
+    },
+    "validation/convergence.py": {
+      "sha256": "2e9709940bb57cc1da3d5598e7c96d43148907f8a3db4b707c5aa3968b16343c",
+      "symbols": {
+        "max_relative_difference": {
+          "line": 4,
+          "end": 7,
+          "kind": "function"
+        }
+      },
+      "role": "상대 차이 보조 함수. 수렴 감사는 audit_s0.py에서 수행."
+    },
+    "examples/demo_system.py": {
+      "sha256": "3f5a8ef93b969f52a8ada9174a0c16de858e46c552521245bc5477843044054a",
+      "symbols": {
+        "DemoHeater": {
+          "line": 10,
+          "end": 31,
+          "kind": "class"
+        },
+        "DemoHeater.__init__": {
+          "line": 11,
+          "end": 13,
+          "kind": "function"
+        },
+        "DemoHeater.register": {
+          "line": 15,
+          "end": 16,
+          "kind": "function"
+        },
+        "DemoHeater.residual": {
+          "line": 18,
+          "end": 22,
+          "kind": "function"
+        },
+        "DemoHeater.outputs": {
+          "line": 24,
+          "end": 25,
+          "kind": "function"
+        },
+        "DemoHeater.residual_ids": {
+          "line": 27,
+          "end": 28,
+          "kind": "function"
+        },
+        "DemoHeater.residual_scales": {
+          "line": 30,
+          "end": 31,
+          "kind": "function"
+        },
+        "DemoCooler": {
+          "line": 33,
+          "end": 56,
+          "kind": "class"
+        },
+        "DemoCooler.__init__": {
+          "line": 34,
+          "end": 37,
+          "kind": "function"
+        },
+        "DemoCooler.register": {
+          "line": 39,
+          "end": 40,
+          "kind": "function"
+        },
+        "DemoCooler.residual": {
+          "line": 42,
+          "end": 47,
+          "kind": "function"
+        },
+        "DemoCooler.outputs": {
+          "line": 49,
+          "end": 50,
+          "kind": "function"
+        },
+        "DemoCooler.residual_ids": {
+          "line": 52,
+          "end": 53,
+          "kind": "function"
+        },
+        "DemoCooler.residual_scales": {
+          "line": 55,
+          "end": 56,
+          "kind": "function"
+        },
+        "DemoHeatLink": {
+          "line": 58,
+          "end": 80,
+          "kind": "class"
+        },
+        "DemoHeatLink.__init__": {
+          "line": 60,
+          "end": 61,
+          "kind": "function"
+        },
+        "DemoHeatLink.register": {
+          "line": 63,
+          "end": 64,
+          "kind": "function"
+        },
+        "DemoHeatLink.residual": {
+          "line": 66,
+          "end": 71,
+          "kind": "function"
+        },
+        "DemoHeatLink.outputs": {
+          "line": 73,
+          "end": 74,
+          "kind": "function"
+        },
+        "DemoHeatLink.residual_ids": {
+          "line": 76,
+          "end": 77,
+          "kind": "function"
+        },
+        "DemoHeatLink.residual_scales": {
+          "line": 79,
+          "end": 80,
+          "kind": "function"
+        },
+        "make_demo_system": {
+          "line": 82,
+          "end": 84,
+          "kind": "function"
+        }
+      },
+      "role": "3변수 합성 DAE 조립. 실제 S0 모델과 별개."
+    },
+    "scripts/audit_s0.py": {
+      "sha256": "319c4e042fb1e12abbad921272f4da28385c2481e54b093cb6e449334e10d3de",
+      "symbols": {
+        "power_ramp": {
+          "line": 24,
+          "end": 26,
+          "kind": "function"
+        },
+        "perturbation": {
+          "line": 29,
+          "end": 52,
+          "kind": "function"
+        },
+        "source_digest": {
+          "line": 55,
+          "end": 66,
+          "kind": "function"
+        },
+        "differences": {
+          "line": 69,
+          "end": 72,
+          "kind": "function"
+        },
+        "main": {
+          "line": 75,
+          "end": 132,
+          "kind": "function"
+        },
+        "main.save": {
+          "line": 87,
+          "end": 89,
+          "kind": "function"
+        }
+      },
+      "role": "S0 두 조건 밀집 희소 비교 및 과도 시간 세분화 감사."
+    },
+    "scripts/build_code_guide.py": {
+      "sha256": "04408fedbe46009e87cc4f80389e513aa7132052ad3c7601b4aaf5528cb9dcfb",
+      "symbols": {
+        "digest": {
+          "line": 43,
+          "end": 44,
+          "kind": "function"
+        },
+        "symbols": {
+          "line": 47,
+          "end": 63,
+          "kind": "function"
+        },
+        "symbols.walk": {
+          "line": 50,
+          "end": 61,
+          "kind": "function"
+        },
+        "snapshot": {
+          "line": 66,
+          "end": 103,
+          "kind": "function"
+        },
+        "snapshot.git": {
+          "line": 88,
+          "end": 90,
+          "kind": "function"
+        },
+        "set_run": {
+          "line": 106,
+          "end": 116,
+          "kind": "function"
+        },
+        "text_runs": {
+          "line": 119,
+          "end": 122,
+          "kind": "function"
+        },
+        "ptext": {
+          "line": 125,
+          "end": 128,
+          "kind": "function"
+        },
+        "bookmark": {
+          "line": 131,
+          "end": 135,
+          "kind": "function"
+        },
+        "hyperlink": {
+          "line": 138,
+          "end": 152,
+          "kind": "function"
+        },
+        "field": {
+          "line": 155,
+          "end": 157,
+          "kind": "function"
+        },
+        "source_para": {
+          "line": 160,
+          "end": 177,
+          "kind": "function"
+        },
+        "table": {
+          "line": 180,
+          "end": 220,
+          "kind": "function"
+        },
+        "page_section": {
+          "line": 223,
+          "end": 233,
+          "kind": "function"
+        },
+        "setup": {
+          "line": 236,
+          "end": 275,
+          "kind": "function"
+        },
+        "diagram": {
+          "line": 278,
+          "end": 365,
+          "kind": "function"
+        },
+        "diagram.line": {
+          "line": 288,
+          "end": 295,
+          "kind": "function"
+        },
+        "diagram.label": {
+          "line": 296,
+          "end": 298,
+          "kind": "function"
+        },
+        "diagram.box": {
+          "line": 299,
+          "end": 302,
+          "kind": "function"
+        },
+        "render_block": {
+          "line": 368,
+          "end": 401,
+          "kind": "function"
+        },
+        "node_rows": {
+          "line": 404,
+          "end": 447,
+          "kind": "function"
+        },
+        "add_appendices": {
+          "line": 450,
+          "end": 521,
+          "kind": "function"
+        },
+        "main": {
+          "line": 524,
+          "end": 550,
+          "kind": "function"
+        }
+      },
+      "role": "본 설명서 생성. 파일 지문과 정의 위치를 검사."
+    },
+    "scripts/build_node_review.py": {
+      "sha256": "5bc8e6d17d8313c0a6557a6388ca24851efc87d3c2b047c6b1218a471a98fbb5",
+      "symbols": {
+        "fmt": {
+          "line": 41,
+          "end": 45,
+          "kind": "function"
+        },
+        "compact_indices": {
+          "line": 48,
+          "end": 53,
+          "kind": "function"
+        },
+        "indexed_values": {
+          "line": 56,
+          "end": 65,
+          "kind": "function"
+        },
+        "make_records": {
+          "line": 68,
+          "end": 439,
+          "kind": "function"
+        },
+        "make_records.endpoint": {
+          "line": 76,
+          "end": 80,
+          "kind": "function"
+        },
+        "make_records.eq": {
+          "line": 88,
+          "end": 89,
+          "kind": "function"
+        },
+        "make_records.src": {
+          "line": 90,
+          "end": 93,
+          "kind": "function"
+        },
+        "make_records.eos": {
+          "line": 158,
+          "end": 162,
+          "kind": "function"
+        },
+        "make_records.he_transport": {
+          "line": 163,
+          "end": 166,
+          "kind": "function"
+        },
+        "make_records.port_connections": {
+          "line": 167,
+          "end": 182,
+          "kind": "function"
+        },
+        "make_records.loss": {
+          "line": 183,
+          "end": 196,
+          "kind": "function"
+        },
+        "make_records.convection": {
+          "line": 197,
+          "end": 208,
+          "kind": "function"
+        },
+        "make_records.solid_cp": {
+          "line": 209,
+          "end": 218,
+          "kind": "function"
+        },
+        "make_records.axial": {
+          "line": 219,
+          "end": 223,
+          "kind": "function"
+        },
+        "set_font": {
+          "line": 442,
+          "end": 446,
+          "kind": "function"
+        },
+        "para": {
+          "line": 449,
+          "end": 455,
+          "kind": "function"
+        },
+        "equation": {
+          "line": 458,
+          "end": 468,
+          "kind": "function"
+        },
+        "shade": {
+          "line": 471,
+          "end": 472,
+          "kind": "function"
+        },
+        "build_document": {
+          "line": 475,
+          "end": 549,
+          "kind": "function"
+        },
+        "main": {
+          "line": 552,
+          "end": 570,
+          "kind": "function"
+        }
+      },
+      "role": "노드별 연결 변수와 편집 가능한 Word 수식 문서 생성."
+    },
+    "scripts/check_terminology.py": {
+      "sha256": "1e3de442c54967ac53d185ee170b5a86213fce71d87a9ebc71dcb0f927978e38",
+      "symbols": {
+        "document_text": {
+          "line": 26,
+          "end": 49,
+          "kind": "function"
+        },
+        "main": {
+          "line": 52,
+          "end": 74,
+          "kind": "function"
+        }
+      },
+      "role": "소스와 Word·Excel·PDF의 표기 및 조사 오류 검사."
+    },
+    "scripts/code_guide_content.py": {
+      "sha256": "0a59b8980ba9d28d33d3e44eb9734444eec6d4bf96e895fd1aaf2ba3ecea80c6",
+      "symbols": {},
+      "role": "본 설명서의 검토된 본문과 시험 및 파일 역할 목록."
+    },
+    "scripts/compare_variable_registry.py": {
+      "sha256": "cbce6a7090729cc6676bc7986957e5d212d800b7e5a0fea324cf00892eb6a0bf",
+      "symbols": {
+        "_text": {
+          "line": 23,
+          "end": 24,
+          "kind": "function"
+        },
+        "_equal": {
+          "line": 27,
+          "end": 42,
+          "kind": "function"
+        },
+        "_equal.normalized": {
+          "line": 32,
+          "end": 41,
+          "kind": "function"
+        },
+        "compare": {
+          "line": 45,
+          "end": 72,
+          "kind": "function"
+        }
+      },
+      "role": "CSV 변수 목록과 Excel 전체 변수표의 대응 검사."
+    },
+    "scripts/export_model.py": {
+      "sha256": "2de4400f3acb603d5c295bd49a889ffd97c3bf4c25a536204aa8ae98202da27e",
+      "symbols": {
+        "scalar": {
+          "line": 38,
+          "end": 43,
+          "kind": "function"
+        },
+        "text": {
+          "line": 46,
+          "end": 47,
+          "kind": "function"
+        },
+        "source": {
+          "line": 50,
+          "end": 54,
+          "kind": "function"
+        },
+        "code_ref": {
+          "line": 57,
+          "end": 70,
+          "kind": "function"
+        },
+        "walk": {
+          "line": 73,
+          "end": 81,
+          "kind": "function"
+        },
+        "unit_of": {
+          "line": 84,
+          "end": 91,
+          "kind": "function"
+        },
+        "build_dataset": {
+          "line": 94,
+          "end": 474,
+          "kind": "function"
+        },
+        "build_dataset.add_node": {
+          "line": 104,
+          "end": 112,
+          "kind": "function"
+        },
+        "build_dataset.put_grid": {
+          "line": 136,
+          "end": 145,
+          "kind": "function"
+        },
+        "build_dataset.locate": {
+          "line": 241,
+          "end": 267,
+          "kind": "function"
+        },
+        "build_dataset.edge": {
+          "line": 269,
+          "end": 271,
+          "kind": "function"
+        },
+        "build_dataset.template": {
+          "line": 352,
+          "end": 374,
+          "kind": "function"
+        },
+        "variable_description": {
+          "line": 477,
+          "end": 486,
+          "kind": "function"
+        },
+        "residual_refs": {
+          "line": 489,
+          "end": 574,
+          "kind": "function"
+        },
+        "residual_refs.add": {
+          "line": 496,
+          "end": 498,
+          "kind": "function"
+        },
+        "residual_refs.all_port": {
+          "line": 499,
+          "end": 501,
+          "kind": "function"
+        },
+        "main": {
+          "line": 577,
+          "end": 585,
+          "kind": "function"
+        }
+      },
+      "role": "실제 조립에서 노드 격자 변수 residual 연결을 JSON으로 추출."
+    },
+    "scripts/finalize_model_workbook.py": {
+      "sha256": "c322a6a1de8814eed56f84dce22133239975176335368d0debe2355b522c91ce",
+      "symbols": {
+        "finalize": {
+          "line": 17,
+          "end": 61,
+          "kind": "function"
+        }
+      },
+      "role": "모델 Excel 문서의 후처리."
+    },
+    "scripts/model_equations.py": {
+      "sha256": "096e217c4ace75d8404f15a1290566e78d845cf081949697813d69b20e856949",
+      "symbols": {},
+      "role": "노드 문서의 공통 수식 설명과 구현 위치 목록."
+    },
+    "scripts/word_math.py": {
+      "sha256": "d57b3fd1184f6d6916ad78ec7db85d3322daf8e1365cef22d6de1edd50eca2da",
+      "symbols": {
+        "tag": {
+          "line": 27,
+          "end": 31,
+          "kind": "function"
+        },
+        "Parser": {
+          "line": 34,
+          "end": 117,
+          "kind": "class"
+        },
+        "Parser.__init__": {
+          "line": 35,
+          "end": 37,
+          "kind": "function"
+        },
+        "Parser.peek": {
+          "line": 39,
+          "end": 40,
+          "kind": "function"
+        },
+        "Parser.take": {
+          "line": 42,
+          "end": 46,
+          "kind": "function"
+        },
+        "Parser.group": {
+          "line": 48,
+          "end": 53,
+          "kind": "function"
+        },
+        "Parser.raw_group": {
+          "line": 55,
+          "end": 63,
+          "kind": "function"
+        },
+        "Parser.atom": {
+          "line": 65,
+          "end": 95,
+          "kind": "function"
+        },
+        "Parser.sequence": {
+          "line": 97,
+          "end": 117,
+          "kind": "function"
+        },
+        "office_stylesheet": {
+          "line": 123,
+          "end": 126,
+          "kind": "function"
+        },
+        "to_omml": {
+          "line": 129,
+          "end": 143,
+          "kind": "function"
+        }
+      },
+      "role": "LaTeX 일부 구문을 Word 네이티브 수식으로 변환."
+    }
+  },
+  "tests": [
+    "tests/components/test_core_coupling.py",
+    "tests/components/test_core_fluid.py",
+    "tests/components/test_invalid_inputs.py",
+    "tests/components/test_primary_loop.py",
+    "tests/components/test_sg0.py",
+    "tests/components/test_vessel_rccs.py",
+    "tests/contracts/test_contract_v3.py",
+    "tests/contracts/test_heat_exchanger_composite.py",
+    "tests/contracts/test_low_mach_closure.py",
+    "tests/contracts/test_variable_registry_sync.py",
+    "tests/inputs/test_geometry_input.py",
+    "tests/inputs/test_operation_input.py",
+    "tests/inputs/test_property_data.py",
+    "tests/inputs/test_scenario_steady_state.py",
+    "tests/integration/test_assembly_preflight.py",
+    "tests/integration/test_builder.py",
+    "tests/integration/test_calibration.py",
+    "tests/integration/test_demo.py",
+    "tests/integration/test_model_export.py",
+    "tests/integration/test_registry_ports.py",
+    "tests/integration/test_run_validation.py",
+    "tests/integration/test_s0_core_benchmark.py",
+    "tests/integration/test_s0_system_loop.py",
+    "tests/physics/test_flow.py",
+    "tests/physics/test_heat_transfer.py",
+    "tests/physics/test_helium_properties.py",
+    "tests/physics/test_pressure_loss.py",
+    "tests/solver/test_bdf.py",
+    "tests/solver/test_dae.py",
+    "tests/solver/test_newton.py",
+    "tests/solver/test_sparse.py"
+  ],
+  "atlas_generated_utc": "2026-11-29T08:56:44.524254+09:00",
+  "atlas_sha256": "6211fcc0a6a1116272869241ebc6289fbf1ecc13636858c15c8d1ea22cff14c0",
+  "document": "docs/code_guide/HTGR_코드_구조_및_실행흐름_설명서.docx",
+  "document_sha256": "97c0bc352066befe3723b3ddd849bea00d9bc522c5ce986204731b8265b39a59",
+  "content_pages": 19,
+  "node_rows": 40,
+  "generation_checks": {
+    "atlas_sources_match": true,
+    "test_references_exist": true,
+    "source_symbols_exist": true,
+    "node_ids_unique": true
+  }
+}

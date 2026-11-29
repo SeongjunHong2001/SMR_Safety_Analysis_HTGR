@@ -1,4 +1,4 @@
-"""S0 system_loop 실제 계산 — Role 5 builder·실행기 경로.
+"""S0 system_loop 실제 계산 — builder·실행기 경로.
 
 폐루프 정상 초기화(기준압 조건 설정, SG-0 U 보정, 순환기 유량 지정) → 과도 residual 재확인 → 무외란 DASSL 유지,
 그리고 보정 U로 만든 과도 시스템의 출력 증가 과도에서 질량 보존을 본다.

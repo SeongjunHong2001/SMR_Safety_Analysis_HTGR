@@ -1,4 +1,4 @@
-"""개방 계산 영역의 경계 Component (Role 5 builder 전용).
+"""개방 계산 영역의 경계 Component (builder 전용).
 
 폐루프가 아닌 영역(S0 core_benchmark)은 하부 플레넘이 p_sys를 소유하지 않으므로 열역학 기준압과
 잘린 연결부의 유량·압력·유입 stream을 경계로 준다. 폐루프 builder는 이 클래스를 쓰지 않는다.

@@ -1,4 +1,4 @@
-"""Role 5 시스템 조립용 builder: config YAML → SystemAssembly.
+"""시스템 조립용 builder: config YAML → SystemAssembly.
 
 입력 (모두 명시적. 코드 안에 숨은 기본 수치를 두지 않는다)
     config/geometry.yaml, config/operation.yaml, config/scenarios/<scenario>.yaml 의 conditions.<condition>
@@ -16,7 +16,7 @@
     개방 영역 경계 inlet_boundary.junction(유량·온도), outlet_boundary.junction(압력) → PortBoundary,
                    p_sys는 FixedSystemPressure (하부 플레넘이 소유하지 않음)
     폐루프 기준압  pressure_closure.location 플레넘이 p_sys를 단일 소유. 정상(mode="steady")에서는 그 플레넘의
-                   질량식(``<location>.mass``)을 p_sys − p0 = 0으로 바꾼다 (interface_spec §5, 보고서 D2).
+                   질량식(``<location>.mass``)을 p_sys − p0 = 0으로 바꾼다 (docs/model.md, 보고서 D2).
     열경계         노심 배럴(HS-06) → riser, riser → RPV(HS-07, He 간극), RPV → RCCS-0 (ThermalLink 3개)
                    나머지 영역 열구조체(HS-09·10·11·13)는 미구현이라 단열 [가정]으로 기록한다.
     재고량         He 체적을 가진 장치(Core는 fluid, SG는 He 측)를 한 번씩 → system.inventory.total_helium_inventory
@@ -60,6 +60,7 @@ from system.assembly import SystemAssembly
 from system.boundaries import FixedSystemPressure, PortBoundary
 from system.connections import StreamJunction
 from system.inventory import total_helium_inventory
+from system.scenarios import resolve_scenario_path, scenario_key
 
 ROOT = Path(__file__).resolve().parents[1]
 MODES = ("steady", "transient")
@@ -111,6 +112,7 @@ class ScenarioInputs:
     condition: dict
     files: dict                       # 역할 → ROOT 기준 상대 경로 문자열
     assumptions: tuple = ()           # (Assumption, ...)
+    calibrated_junctions: tuple = ()   # only these fitted K values are excluded from the input fingerprint
 
     @property
     def closed_loop(self) -> bool:
@@ -152,8 +154,10 @@ def _fill_nulls(base: dict, override: dict, prefix: str, source: str, applied: l
 def load_inputs(scenario="steady_state", condition=None, *, config_dir=None, assumptions=()) -> ScenarioInputs:
     """시나리오·조건과 config를 읽고, 넘긴 assumptions 파일로 null 입력만 채운다."""
     config_dir = Path(config_dir) if config_dir is not None else ROOT / "config"
+    scenario_path = resolve_scenario_path(scenario, config_dir)
+    scenario = scenario_key(scenario_path, config_dir)
     paths = {"geometry": config_dir / "geometry.yaml", "operation": config_dir / "operation.yaml",
-             "scenario": config_dir / "scenarios" / f"{scenario}.yaml"}
+             "scenario": scenario_path}
     geometry = copy.deepcopy(_load_yaml(paths["geometry"]))
     operation = copy.deepcopy(_load_yaml(paths["operation"]))
     scen = _load_yaml(paths["scenario"])
@@ -163,7 +167,7 @@ def load_inputs(scenario="steady_state", condition=None, *, config_dir=None, ass
         raise KeyError(f"{_rel(paths['scenario'])}: condition {condition!r} not in {sorted(conditions)}")
     applied: list[Assumption] = []
     files = {k: _rel(p) for k, p in paths.items()}
-    calibrations, fingerprints = [], []
+    calibrations, fingerprints, calibrated_junctions = [], [], set()
     for i, a in enumerate(assumptions or ()):
         a = Path(a)
         a = a if a.is_absolute() else ROOT / a
@@ -185,6 +189,7 @@ def load_inputs(scenario="steady_state", condition=None, *, config_dir=None, ass
             files[f"calibration[{i}]"] = source
             calibrations.append((source, tuple(meta.get("depends_on_assumptions") or ())))
             fingerprints.append((source, meta.get("input_fingerprint")))
+            calibrated_junctions.update((data.get("geometry") or {}).get("junctions") or {})
             basis = (meta.get("basis") or {}).get("condition")
             if basis is not None and basis != condition:
                 raise ValueError(f"{source} was calibrated for condition '{basis}', not '{condition}'")
@@ -197,17 +202,18 @@ def load_inputs(scenario="steady_state", condition=None, *, config_dir=None, ass
             raise ValueError(f"{source} was calibrated with {missing}; load those assumption files too")
     if calibrations:
         # 보정 K는 그 K를 만든 입력에서만 유효하다. 적용 전에 유효 입력값 지문을 대조한다
-        current = input_fingerprint(geometry, operation, conditions[condition])
+        current = input_fingerprint(geometry, operation, conditions[condition],
+                                    calibrated_junctions=calibrated_junctions)
         for source, expected in fingerprints:
             _check_calibration_fingerprint(source, expected, current)
     return ScenarioInputs(scenario, condition, geometry, operation, scen, copy.deepcopy(conditions[condition]),
-                          files, tuple(applied))
+                          files, tuple(applied), tuple(sorted(calibrated_junctions)))
 
 
 # =====================================================================
 # 유효 입력값 지문 (K 보정 파일 검증)
 # =====================================================================
-FINGERPRINT_VERSION = 1
+FINGERPRINT_VERSION = 2
 _CONDITION_DOC_KEYS = ("description", "outputs", "comparison", "acceptance")   # 풀이에 쓰지 않는 설명·비교 항목
 
 
@@ -233,17 +239,18 @@ def _digest(obj) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def input_fingerprint(geometry, operation, condition) -> dict:
+def input_fingerprint(geometry, operation, condition, *, calibrated_junctions=()) -> dict:
     """주석·개행·수 표기에 영향받지 않는 유효 입력값 지문.
 
-    부분: geometry(연결부 K_form과 meta 제외), operation(meta·reference 제외), condition(설명·비교 항목 제외),
+    부분: geometry(보정 대상 K_form과 meta 제외), operation(meta·reference 제외), condition(설명·비교 항목 제외),
     helium_properties(참조 파일의 helium 절), solid_properties(참조 파일 전체). 가정 파일로 채운 값은 이미
-    geometry·operation에 들어 있으므로 함께 들어간다. 부분별 SHA-256과 전체 SHA-256을 돌려준다.
+    geometry·operation에 들어 있으므로 함께 들어간다. 보정 대상 밖 K_form은 입력으로 포함한다.
+    부분별 SHA-256과 전체 SHA-256을 돌려준다.
     """
     geo = copy.deepcopy(geometry)
     geo.pop("meta", None)
-    for j in (geo.get("junctions") or {}).values():
-        if isinstance(j, dict):
+    for name, j in (geo.get("junctions") or {}).items():
+        if isinstance(j, dict) and (name in calibrated_junctions or j.get("K_form") is None):
             j.pop("K_form", None)
     op = {k: v for k, v in operation.items() if k not in ("meta", "reference")}
     # 물성 파일은 경로가 아니라 내용으로 지문에 넣는다 (아래 helium/solid_properties)
@@ -273,7 +280,8 @@ def _check_calibration_fingerprint(source, expected, current):
 
 
 def fingerprint_of(inputs: "ScenarioInputs") -> dict:
-    return input_fingerprint(inputs.geometry, inputs.operation, inputs.condition)
+    return input_fingerprint(inputs.geometry, inputs.operation, inputs.condition,
+                             calibrated_junctions=inputs.calibrated_junctions)
 
 
 def _get(mapping, dotted):
@@ -599,7 +607,7 @@ def _require_mode_values(cond, key, expected, sf, cpath):
         raise NotImplementedError(f"{sf}: {cpath}.{key} = {value!r}; builder supports {expected}")
 
 
-def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None) -> BuiltSystem:
+def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None, control_inputs=None) -> BuiltSystem:
     """``inputs``의 조건을 Component로 조립한다.
 
     mode="steady"     정상 초기화용: 폐루프 기준압 조건 설정(질량식 1개 교체), SG-0 U 보정 미지수
@@ -608,11 +616,20 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
     """
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
+    control_inputs = control_inputs or {}
+    unknown = set(control_inputs) - {'core.power', 'main_circulator.mass_flow'}
+    if unknown:
+        raise ValueError(f'Unsupported control inputs: {sorted(unknown)}')
+    if power is not None and 'core.power' in control_inputs:
+        raise ValueError('Conflicting power and control_inputs.core.power')
+    power = control_inputs.get('core.power', power)
     missing = check_inputs(inputs)
     if missing:
         raise MissingInputsError(inputs.scenario_name, inputs.condition_name, missing)
     geo, op, cond = inputs.geometry, inputs.operation, inputs.condition
     sf, cpath = inputs.files["scenario"], f"conditions.{inputs.condition_name}"
+    _require_mode_values(cond, "reactor.power_mode", ("specified_total",), sf, cpath)
+    _require_mode_values(cond, "shutdown_cooling_operating", (False,), sf, cpath)
     steady = mode == "steady"
     closed = inputs.closed_loop
     units, unit_of = _units(inputs)
@@ -630,9 +647,19 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
         _require_mode_values(cond, "circulator.boundary_type", ("prescribed_mass_flow",), sf, cpath)
         m = float(cond["circulator"]["mass_flow_kg_s"])
         p0 = float(cond["pressure_closure"]["pressure_Pa"])
+        # S0 uses the prescribed operating flow as the heat-law reference.
+        # Duplicate operating heat declarations must agree, never be ignored.
+        q_circ = float(cond["circulator"]["heat_to_helium_W"])
+        if not np.isfinite(q_circ) or q_circ < 0:
+            raise ValueError(f"{sf}: {cpath}.circulator.heat_to_helium_W must be finite and nonnegative")
+        if q_circ != float(op["compressor"]["rated_heat_to_helium_W"]):
+            raise ValueError(f"{sf}: {cpath}.circulator.heat_to_helium_W differs from "
+                             f"{inputs.files['operation']} compressor.rated_heat_to_helium_W")
     else:
         m = float(cond["inlet_boundary"]["mass_flow_kg_s"])
         p0 = float(cond["outlet_boundary"]["pressure_Pa"])
+    if not np.isfinite(m) or m <= 0 or not np.isfinite(p0) or p0 <= 0:
+        raise ValueError(f"{sf}: S0 mass flow and absolute pressure must be positive and finite")
     order = _flow_order(units, conns)
     stations = _station_temperatures(op)
     if not closed:
@@ -705,7 +732,8 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
                           outlet=end(key, "outlet"), heat_source=heat)
             inventory.append(comp)
         elif unit.kind == "pump":
-            comp = Compressor(op["compressor"], he, name=key, mode="prescribed_flow", m_dot_set=m, m_rated=m,
+            comp = Compressor(op["compressor"], he, name=key, mode="prescribed_flow",
+                              m_dot_set=control_inputs.get('main_circulator.mass_flow', m), m_rated=m,
                               initial=ini(key))
         elif unit.kind == "core":
             T_in, T_out = T_guess[key]
@@ -732,6 +760,10 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
             inventory.append(fluid)
         elif unit.kind == "sg":
             _require_mode_values(cond, "sg_heat_sink.model_level", ("SG-0",), sf, cpath)
+            _require_mode_values(cond, "sg_heat_sink.mode", ("fixed_temperature_liquid_water",), sf, cpath)
+            _require_mode_values(cond, "sg_heat_sink.calibrate", ("overall_U_W_m2K",), sf, cpath)
+            if set(cond["sg_heat_sink"]["nodes"]) != set(unit.node_ids):
+                raise NotImplementedError(f"{sf}: {cpath}.sg_heat_sink.nodes must include all SG helium cells")
             sink_cfg = op["boundaries"]["sg_heat_sink"]
             T_w = _get(cond, "sg_heat_sink.water_temperature_K")
             if T_w is not None and float(T_w) != float(sink_cfg["water_temperature_K"]):
@@ -820,6 +852,11 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
 
     system = SystemAssembly(boundaries + [comps[k] for k in order] + [rpv], connections=junctions,
                             thermal_links=links)
+    dependencies = {c.name: () for c in system.components}
+    dependencies["core"] = (riser_key,)
+    dependencies[riser_key] = ("core", "rpv")
+    dependencies["rpv"] = (riser_key,)
+    system.jacobian_sparsity = system.block_sparsity(dependencies, shared_states=("p_sys",))
     built = BuiltSystem(system=system, inputs=inputs, mode=mode, parts=parts, inventory=tuple(inventory),
                         flow_order=tuple(order),
                         connections=tuple((c.name, c.upstream, c.downstream, c.junctions) for c in conns),

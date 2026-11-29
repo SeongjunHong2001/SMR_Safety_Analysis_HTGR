@@ -1,0 +1,8 @@
+q = 30.0e6          # 열출력 (W)
+cp = 1270.0         # 나트륨 비열 (J/(kg K))
+dt = 510.0 - 355.0  # 노심 온도 상승 (K)
+mdot = q / (cp * dt)
+rho = 850.0                    # 나트륨 밀도 (kg/m3)
+vdot = mdot / rho              # 체적유량 (m3/s)
+print(f"질량유량 {mdot:.1f} kg/s")
+print(f"체적유량 {vdot:.3f} m3/s")

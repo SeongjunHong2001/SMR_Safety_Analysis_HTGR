@@ -1,0 +1,66 @@
+conditions:
+  system_loop:
+    acceptance: {rpv_temperature_max_K: 643.15}
+    bypass_model: type_I_fixed_fraction
+    circulator: {boundary_type: prescribed_mass_flow, heat_to_helium_W: 3100000,
+      mass_flow_kg_s: 157.1, rotation_rate_rad_s: 649.26}
+    description: Rated primary loop initial operating point
+    domain:
+      closed_junctions: [J20, J21, J22, J23]
+      heat_structures: [HS-01, HS-02, HS-03, HS-04, HS-05, HS-06, HS-07,
+        HS-08, HS-09, HS-10, HS-11]
+      nodes: [100, 110, 120, 130, 140, 150, 200, 210, 220, 230, 240, 300,
+        310, 320, 330, 340, 350]
+    helium_properties: data/properties/r1_benchmark_properties.yaml#helium
+    initial_guess: operation.initial_distribution
+    loss_calibration: geometry.pressure_loss_calibration
+    mlsv: open
+    pressure_closure: {location: lower_plenum, pressure_Pa: 6337300, replaced_residual_id: lower_plenum.mass,
+      type: pressure}
+    rccs: {boundary_temperature_K: 303.15, model_level: RCCS-0}
+    reactor: {power_distribution: uniform, power_mode: specified_total,
+      thermal_power_W: 350000000}
+    sg_heat_sink:
+      calibrate: overall_U_W_m2K
+      calibration_target_helium_outlet_K: 528.15
+      mode: fixed_temperature_liquid_water
+      model_level: SG-0
+      nodes: [310, 320]
+      water_temperature_K: 466.15
+    shutdown_cooling_operating: false
+default_condition: system_loop
+description: Tabulated prescribed core power with linear interpolation
+id: POWER_CONTROL
+name: power_table_linear
+solution:
+  acceptance: {hold_drift_scaled_max: 1.0e-06, hold_energy_error_rel_max: 1.0e-07,
+    hold_mass_error_rel_max: 1.0e-08, scaled_residual_max: 1.0e-06, steady_energy_relative_max: 1.0e-07}
+  hold_transient: {atol: 1.0e-05, dt_initial_s: 0.05, max_order: 5, max_step_s: 50.0,
+    rtol: 1.0e-05, t_end_s: 400.0}
+  jacobian: sparse_finite_difference
+  method: steady_then_transient
+  newton: {atol: 1.0e-10, max_iter: 30, rtol: 1.0e-09}
+  transient:
+    acceptance: {energy_error_rel_max: 0.001, mass_error_rel_max: 1.0e-07}
+    atol: 1.0e-05
+    dt_initial_s: 0.05
+    max_order: 5
+    max_step_s: 5.0
+    rtol: 1.0e-05
+    t_end_s: 600.0
+  verification: Check the initial equilibrium against transient equations
+status: ready
+terminal:
+  calibration_files: {system_loop: config/calibration/s0_pressure_loss_K.yaml}
+inputs:
+  core.power:
+    unit: W
+    interpolation: linear
+    after_last: hold
+    data:
+    - [0, 350000000]
+    - [400, 350000000]
+    - [420, 280000000]
+    - [450, 280000000]
+    - [480, 310000000]
+    - [600, 175000000]

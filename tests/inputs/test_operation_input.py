@@ -1,4 +1,4 @@
-"""config/operation.yaml 입력 검증 (Role 1).
+"""config/operation.yaml 입력 검증.
 
 기존 스키마 키의 값·단위 범위, 초기값과 정격 분포의 위치 일치,
 geometry.yaml 압력손실 배분과의 교차 일관성, 보고서 §7.1 열수지 검산을 확인한다.

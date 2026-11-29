@@ -1,4 +1,4 @@
-"""Role 5 builder 단독 시험: 입력 검사·가정 파일·연결부 표 조립·p_sys 소유·정상 조건 설정·포트 연결·출력 평탄화.
+"""builder 단독 시험: 입력 검사·가정 파일·연결부 표 조립·p_sys 소유·정상 조건 설정·포트 연결·출력 평탄화.
 
 풀이는 하지 않는다 (조립만, 각 0.1 s 안팎). 실제 정상해는 test_s0_core_benchmark.py / test_s0_system_loop.py.
 """
@@ -197,3 +197,60 @@ def test_residual_pattern_keeps_cancelling_y_and_ydot_terms():
     assert P.tolist() == [[True, True], [False, True]]
     # 척도를 줘도 같다
     assert residual_pattern(F, 0.0, np.zeros(2), np.zeros(2), scale=np.array([1e3, 1e-2])).tolist() == P.tolist()
+
+
+@pytest.mark.parametrize("key,value", [
+    ("reactor.power_mode", "fission_plus_decay"),
+    ("shutdown_cooling_operating", True),
+    ("sg_heat_sink.mode", "boiling"),
+    ("sg_heat_sink.calibrate", "unknown"),
+    ("sg_heat_sink.nodes", [310]),
+])
+def test_unsupported_scenario_switches_are_not_ignored(loop_inputs, key, value):
+    cond = copy.deepcopy(loop_inputs.condition)
+    obj = cond
+    *parents, leaf = key.split(".")
+    for parent in parents:
+        obj = obj[parent]
+    obj[leaf] = value
+    with pytest.raises(NotImplementedError):
+        build_system(dataclasses.replace(loop_inputs, condition=cond))
+
+
+def test_circulator_heat_mismatch_is_rejected(loop_inputs):
+    cond = copy.deepcopy(loop_inputs.condition)
+    cond["circulator"]["heat_to_helium_W"] *= 2
+    with pytest.raises(ValueError, match="circulator.heat_to_helium_W differs"):
+        build_system(dataclasses.replace(loop_inputs, condition=cond))
+
+
+@pytest.mark.parametrize("key,value", [("jacobian", "sparse_typo"), ("fallback", "pseudo_transient")])
+def test_unsupported_solver_choices_are_not_ignored(loop_inputs, key, value):
+    scen = copy.deepcopy(loop_inputs.scenario)
+    scen["solution"][key] = value
+    with pytest.raises((ValueError, NotImplementedError), match=key):
+        settings_from_scenario(dataclasses.replace(loop_inputs, scenario=scen))
+
+
+def test_structural_pattern_covers_nonzero_rates_and_changed_temperature(loop_inputs):
+    from solvers.jacobian import finite_difference_jacobian
+    from system.simulation import jacobian_pattern
+
+    built = build_system(loop_inputs, mode="transient", U_sg=474.0)
+    system, reg = built.system, built.system.registry
+    y = reg.initial_state()
+    pattern = jacobian_pattern(system, 0, y, np.zeros_like(y))
+    scales, rscales = reg.scale_vector(), system.residual_scales()
+    rng = np.random.default_rng(12)
+    trial = y + 0.001 * scales * rng.normal(size=y.size)
+    rate = 0.01 * scales * rng.normal(size=y.size)
+    z = trial / scales
+    fun = lambda x: system.residual(1, x * scales, rate + (x - z) * scales) / rscales
+    dense = finite_difference_jacobian(fun, z)
+    colored = finite_difference_jacobian(fun, z, sparsity=pattern).toarray()
+    assert np.max(np.abs(dense[~pattern])) < 1e-8
+    assert np.max(np.abs(dense - colored) / np.maximum(1.0, np.abs(dense))) < 2e-5
+    # At equal enthalpy the plenum's dF_energy/dm vanishes. It is still a dependency.
+    row = system.residual_ids().index("lower_plenum.energy")
+    column = reg.spec(built.parts["lower_plenum"].port("inlet").m_dot).indices.start
+    assert pattern[row, column]

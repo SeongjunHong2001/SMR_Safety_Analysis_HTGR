@@ -1,4 +1,4 @@
-"""Role 4 SG 2차측.
+"""SG 2차측.
 
 ``SecondarySide`` 규칙과 SG-0용 ``FixedTemperatureWaterSink``.
 
@@ -51,6 +51,13 @@ class FixedTemperatureWaterSink:
         est = sink_config.get("overall_U_estimate_W_m2K")
         self.U0 = float(U_initial if U_initial is not None else (est if est is not None else 400.0))
         self.water_mass = sink_config.get("water_mass_kg")
+        if not np.isfinite(self.T_water) or self.T_water <= 0:
+            raise ValueError("SG-0 water_temperature_K must be positive and finite")
+        for label, value in (("U", self.U_fixed), ("U_initial", self.U0)):
+            if value is not None and (not np.isfinite(value) or value <= 0):
+                raise ValueError(f"SG-0 {label} must be positive and finite")
+        if self.target is not None and (not np.isfinite(self.target) or self.target <= self.T_water):
+            raise ValueError("SG-0 calibrated outlet must be finite and hotter than the water sink")
 
     @property
     def calibrating(self):
@@ -61,7 +68,10 @@ class FixedTemperatureWaterSink:
         return f"{self.name}.U_overall"
 
     def U(self, y, context):
-        return float(context.get(y, self.U_key)) if self.calibrating else self.U_fixed
+        value = float(context.get(y, self.U_key)) if self.calibrating else self.U_fixed
+        if not np.isfinite(value) or value <= 0:
+            raise FloatingPointError("SG-0 overall U must be positive and finite")
+        return value
 
     def register(self, registry):
         if self.calibrating:

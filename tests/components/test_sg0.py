@@ -1,4 +1,4 @@
-"""Role 4 SG-0 (일정 온도 물 heat sink) 단독 시험: SGHeliumSide·NoStorageWall·FixedTemperatureWaterSink·SG0Coupling."""
+"""SG-0 (일정 온도 물 heat sink) 단독 시험: SGHeliumSide·NoStorageWall·FixedTemperatureWaterSink·SG0Coupling."""
 import copy
 from pathlib import Path
 

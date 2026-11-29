@@ -1,0 +1,92 @@
+{
+  "document": "docs/scenario_manual/HAMSTER_Scenario_Input_and_Execution_Manual.docx",
+  "document_id": "HAMSTER UM 2026 01",
+  "revision": 2,
+  "issue_date": "2026-11-29",
+  "sources_sha256": {
+    "config/scenarios/drafts/loss_of_flow.yaml": "eddc6e5882cfc783d7b8483e8868844699c1e97e0ec0434ecb0c0eb228e7ff1e",
+    "config/scenarios/flow_table_linear.yaml": "db7f5e7a5a2f489a94f674e5fcb3c8d3c35039b54ddfd9dc69b422766865c43e",
+    "config/scenarios/power_50_percent.yaml": "fbbbbdc66d66743994c18f00467781160d9f3e7fb977353afcd5b8d923ac8e33",
+    "config/scenarios/power_80_percent.yaml": "73e790d3ffb12dddf79b038c90ce5706138e7e4339e773500599a40022a8812c",
+    "config/scenarios/power_table_linear.yaml": "5eb72b107a40856e35849ef59f3159354e42adf24b4e7676e0cfad068e34e1b8",
+    "config/scenarios/power_table_step.yaml": "1caa710eb24901e820e43bf41e07d58598f0b714cffcad38582b1eeec8b33ba9",
+    "config/scenarios/steady_state.yaml": "23fc7d27f51ac2ee972c18fafb6ff23cfd1fa689f4c49223f772152710f26d1f",
+    "config/simulation.yaml": "da09bc28e333eaffc805f850bf17167d6c30c9fa8a5d0944ba381209929c3741",
+    "hamster/__init__.py": "a3d55dc3b6c49a9ab1b58ae53a8e3dc9a0edaf94da26a826f164a4b044929d14",
+    "hamster/banner.py": "21d602fa01de8a98afb09edfad22a5fd71ad2150d2562236e36b8df33648f1ce",
+    "hamster/results.py": "8525896b9eaca66dc3c633de7c4c7628765910863feedf4150540485ab87e5c2",
+    "hamster/terminal.py": "d1be5d169e7f499131028cd39e35b9a43c52f154606aefdb73edb11a7f8ee5a4",
+    "main.py": "c54a906c3f2d657d563957e868d196e7254be9025bb1206c633abb033c3ca771",
+    "requirements.txt": "967cf9671bfdb779cc317c82e242dcb4aae8a0c1e5ae8998f0871fd36d2e2442",
+    "scripts/build_scenario_manual.py": "eb36abd25b378d4f0de7b047aef48e01e246bb5bb4d74a06aa1ec97823c0eecf",
+    "solvers/__init__.py": "4ab5aef14f251325124501f5b9586b7c6f52e9404f994a6aa78b310aa61c4fb0",
+    "solvers/bdf.py": "11b3d2b065478ac8d06dd657fbd9885cfb6ee8eed6fd21e1ff8f49c41f244da4",
+    "solvers/dassl.py": "81256b850a695096b0c39d9848c3fda32f2e9a26c77272c3cba3d4ae2904a9af",
+    "solvers/error_control.py": "bfde124f42017995cf397217731224c3f85b4cc44a84a60bc77488bd1431f7d2",
+    "solvers/initialization.py": "16383b033c43aafed13044c114e59617674321e1ee0bea7c9c78e5ad7f6eb34e",
+    "solvers/jacobian.py": "f723917ed1670b6602c70adc2fda54816d38247e8debec8f28f359b21aa6b272",
+    "solvers/linear_solver.py": "93a0caba435b7b043431c2e9417abc2847143ec594faa77eb37aa67b5d1557cd",
+    "solvers/newton.py": "993d06672f53a04ce32ce4f475f5e1c6640db845eed8d319286f0818a0248714",
+    "system/__init__.py": "85e594be998eda264c1353ce3d674314937f7706dc10ac6533585f211d762402",
+    "system/assembly.py": "0967d11064807d4becb326b22178717989af08ce19bf2d72b0bd5675ce869c3d",
+    "system/boundaries.py": "4cd08e0519dcc0f6d467640ba61b7e5fb42025b90113966c751228ff813b3095",
+    "system/builder.py": "a394b96bb746c336f9384e8f47a0e687b21335e245ca3599c68e626620b4f229",
+    "system/calibration.py": "1a8292444ffff701b701c86e70b15784c64c516ee30312872e7c657c6ba38b44",
+    "system/connections.py": "6685c0ab7f9ec2371a15006543f44a885dc6e72345461bd7e7558f46ac18e027",
+    "system/events.py": "1885900a5aa1c706a62a78b8916030e6d22e1ac98fc97fd0bedbfa848404d040",
+    "system/inventory.py": "cba34682fba0cb202cf9407c057965f40ecce123eae1b819ed9226fd9cbce3e4",
+    "system/progress.py": "3298aa165cf8a92ec7748de0eaf9bdb7d99a191f94f4fc8ac4ce2d11992a6372",
+    "system/scenarios.py": "98facdbcc24c172032f9273b023b9d4e77cbf78bd06c9a03edaa4eefa6ef44cf",
+    "system/simulation.py": "da5e074a5da74f4a8dae93546fc0afdf72e3881ff1c81a23c8be669f5f4b0e07",
+    "system/topology.py": "638e0c45beab9b9dec40d898013cc9afd4666f49e45e09ec13dc9ef57046cbb0"
+  },
+  "document_sha256": "6bc966bbefdf6973dd2ea9b68b01b23f80be8af60bfa561dead04022866eafc0",
+  "source_data_sha256": "ee31fd47ad900e8305216d060618c0dfbf41b34f134c2af1bb574c2c7ba442fd",
+  "visual_review": {
+    "pages": 17,
+    "reviewed_pages": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17
+    ],
+    "split_table_rows": 0,
+    "overflow_table_rows": 0,
+    "renderer": "Microsoft Word and Poppler"
+  },
+  "verification": {
+    "progress_logging_related_tests": {
+      "passed": 51,
+      "command": "python -m pytest -q tests/solver/test_progress.py tests/integration/test_terminal_results.py tests/integration/test_scenario_catalog.py tests/integration/test_s0_core_benchmark.py"
+    },
+    "demo": {
+      "end_s": 5,
+      "accepted_steps": 31,
+      "periodic_log_steps": [
+        5,
+        10,
+        15,
+        20,
+        25,
+        30
+      ]
+    }
+  },
+  "document_sha256_at_recorded_build": "fc3cab87cfe603cafebe215f9318b9630ae586c30092090ecfdf66a4418cf2b0",
+  "relocation_note": "Current file hash recorded during relocation; the earlier build hash is preserved separately.",
+  "example_source": "docs/scenario_manual/input_example.yaml",
+  "example_source_sha256": "82220cff14b1c9b3825b8ad63fac17866bd674c542629d188131694280204d80"
+}

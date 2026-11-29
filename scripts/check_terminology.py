@@ -1,4 +1,4 @@
-"""Check prose in source files and generated documents against the terminology guide."""
+"""Check prose in source files and generated documents for known notation errors."""
 from __future__ import annotations
 
 import argparse
@@ -18,7 +18,7 @@ PATTERNS = [
     re.compile(r'\uc218\uc5f4|\uc5f4\uce68\uc6d0|\ud3d0\ud569|(?<![발방전])\uc5f4\ub960'),
     re.compile(r'(?<![가-힣])\uacc4(?=(?:[은는이가을를의와과도에로]|[\s,.;·]|$))'),
     re.compile(r'\uc2dc\uc2a4\ud15c(?:[는가를와]|로)|\uc778\ud130\ud398\uc774\uc2a4 \uc815\uc758[과을은]'),
-    re.compile(r'heat sink(?:[은을과]|이(?!다|면|며|고|라|었|니)|으로)'),
+    re.compile(r'heat sink(?:[은을과]|이(?!다)|으로)'),
     re.compile(r'\b(?:math|aggregation|equation|diagnostic) \x63ontract\b|\b\x63ontract (?:only|implemented)\b', re.I),
 ]
 

@@ -1,7 +1,7 @@
 # =====================================================================
-# S0 정격 정상상태 시나리오 (Role 1)
+# S0 정격 정상상태 시나리오
 # =====================================================================
-# 출처: 「[1] 기준 설계와 계통 구성 조사 보고서」 판 1.0 (담당 1, 2026-11-26)
+# 출처: 「[1] 기준 설계와 계통 구성 조사 보고서」 판 1.0 (2026-11-26)
 #   §5.1 사고 시나리오표 S0, §1.2 계통 경계, §2.3 정격 운전조건, §4.3–4.4,
 #   §5.4 판정 기준, §7.1 검산, §8 결정 필요 사항 D2·D4·D6·D9 ([제안]).
 #
@@ -20,14 +20,21 @@
 # 값은 operation.yaml / geometry.yaml과 같게 적고, 일치 여부는
 # tests/inputs/test_scenario_steady_state.py가 검사한다.
 # 단위 SI (Pa 절대압, K, kg/s, W). null은 미정이며 0이 아니다.
-# 상태 표시: [원문] [계산] [제안] 담당 1 제안·팀 합의 대기, [가정] [미확보]
+# 상태 표시: [원문] [계산] [제안] 검토 전 제안, [가정] [미확보]
 # =====================================================================
 
 name: steady_state
+title: 정격 정상상태
+status: ready
 id: S0
 classification: protected          # 보고서 표의 분류 '보호'
 priority: 2                        # 개발 우선순위 (보고서 §5.1)
 default_condition: core_benchmark  # 보고서 S0 정의. 루프 계산은 system_loop 선택
+
+# 터미널 실행 제안. 물리 입력과 보정 지문에는 포함되지 않는다.
+terminal:
+  calibration_files:
+    system_loop: config/calibration/s0_pressure_loss_K.yaml
 
 conditions:
   # -------------------------------------------------------------------
@@ -64,7 +71,7 @@ conditions:
                                      #   R1 Ex. 2 지정 분포 파일(OECD-MHGTR350-power.inp)은 참가자 한정이라 대신 씀
 
     bypass_model: type_I_fixed_fraction   # [원문] R1 Table I.11, 합 11 %. geometry.yaml core.channels.bypass (보고서 D4)
-    helium_properties: data/properties/r1_benchmark_properties.yaml#helium   # R1 Table AIV.13 (provider는 담당 2)
+    helium_properties: data/properties/r1_benchmark_properties.yaml#helium   # R1 Table AIV.13 (physics/properties.py)
     solid_properties: data/properties/r1_benchmark_properties.yaml           # 2b: fixed_properties_ex2ab, 2c: 온도·조사량 식
     rccs:
       model_level: RCCS-0
@@ -105,12 +112,12 @@ conditions:
       # SG-0에서는 SG 2차측(500, J90·J91)과 전열관 HS-12를 계산하지 않는다.
       # SG 용기 HS-13의 외측 공동 경계는 미확보라 단열로 둔다 [가정].
 
-    pressure_closure:                      # interface_spec §5 정상 초기화 제약
+    pressure_closure:                      # docs/model.md 정상 초기화 제약
       type: pressure                       # p_sys − p_sys_initial = 0 (재고량 제약 대신, [제안] D2). 체적은 #31·#32에서 확보,
                                            #   정상해 재고 2,547.8 kg을 R22 2,585 kg과 비교만 한다
       location: lower_plenum
       pressure_Pa: 6337300                 # PSID 절대압 분포 ([제안] D2, operation.yaml primary.initial_pressure_Pa)
-      replaced_residual_id: lower_plenum.mass   # 교체할 종속 국부 질량식 ID (담당 5 builder 지정, 2026-11-27).
+      replaced_residual_id: lower_plenum.mass   # 교체할 종속 국부 질량식 ID (builder 지정, 2026-11-27).
                                            #   p_sys 소유 플레넘의 질량식. 과도에서는 원래 식으로 되돌린다
 
     circulator:
@@ -137,7 +144,7 @@ conditions:
 
     bypass_model: type_I_fixed_fraction
     loss_calibration: geometry.pressure_loss_calibration   # 이 정상해로 연결부 K를 보정 (보고서 식 7)
-      # 결과는 config/calibration/s0_pressure_loss_K.yaml (python main.py --calibrate, 담당 5 2026-11-27).
+      # 결과는 config/calibration/s0_pressure_loss_K.yaml (python main.py --calibrate, 2026-11-27).
       # 실행 때 --calibration으로 넘기며, 이 조건과 파일에 기록한 입력 해시의 형상에만 유효하다 (바뀌면 다시 보정)
     helium_properties: data/properties/r1_benchmark_properties.yaml#helium   # [제안] 전 계통 R1 값
     rccs:
@@ -174,16 +181,19 @@ conditions:
       rpv_temperature_max_K: 643.15        # 370 °C (R9 §4.2.8)
 
 # ---------------------------------------------------------------------
-# 풀이 방법 [제안] (담당 5)
+# 풀이 방법 [제안]
 # ---------------------------------------------------------------------
 solution:
   method: solve_steady_state       # ydot = 0 Newton (system/simulation.py solve_steady)
-  fallback: pseudo_transient       # [미구현] 정상 조건 설정(p_sys − p0)·U 보정 시스템은 그대로 적분할 수 없어 과도 시스템으로 따로 구성해야 함
-  verification: 정상해를 교체 전 과도 residual에 ydot = 0으로 넣어 다시 확인 (interface_spec §5)
-  jacobian: sparse_finite_difference   # F_y·F_ydot 비영 패턴(초기 추정값에서 한 번) + 색칠 유한차분
+  verification: 정상해를 교체 전 과도 residual에 ydot = 0으로 넣어 다시 확인 (docs/model.md)
+  jacobian: sparse_finite_difference   # 장치·포트·열링크의 보수적인 구조 패턴 + 색칠 유한차분
   newton: {max_iter: 30, rtol: 1.0e-9, atol: 1.0e-10}   # 척도 residual ∞-노름 기준 (solvers.newton)
   acceptance:
     scaled_residual_max: 1.0e-6    # 정상해와 과도 residual 재확인 모두 (residual 척도 = Component residual_scales)
+    steady_energy_relative_max: 1.0e-7  # 수치 검산 한계 (물리 벤치마크 판정과 별개)
+    hold_drift_scaled_max: 1.0e-6
+    hold_mass_error_rel_max: 1.0e-8
+    hold_energy_error_rel_max: 1.0e-7
   hold_transient:                  # 검증된 정상해에서 일치 초기화 후 무외란 DASSL 유지 — 정상 유지·전역 질량/에너지 수지 확인
     t_end_s: 10.0                  #   데모용 config/solver.yaml(0–5 s)과 별개
     dt_initial_s: 0.05
@@ -191,22 +201,20 @@ solution:
     atol: 1.0e-5
     max_step_s: 5.0
     max_order: 5
-  convergence_R1_Table_II1:        # 벤치마크 권장 수렴 기준 (core_benchmark)
+reference_convergence_R1_Table_II1:  # 문헌 권장값, 실행기의 수렴 판정에는 사용하지 않음
     local_temperature_delta_K: 0.1
     local_flow_delta_kg_s: 0.1
 
 # ---------------------------------------------------------------------
-# 실행 전에 채워야 할 입력 (현재 S0 실행을 막는 항목)
+# 향후 물리 검증·확장에 필요한 자료 (현재 Ex. 2b S0 실행은 가능)
 # ---------------------------------------------------------------------
 missing_inputs:
   # 노심 출력분포는 균일 분포로 가정해 해소 (2026-11-26). 고온채널 첨두계수 1.0
-  - {item: "헬륨 물성 provider (식은 data/properties/r1_benchmark_properties.yaml에 확보)", owner: 2, conditions: [core_benchmark, system_loop]}
-  - {item: 마찰·형상손실·대류 열전달 상관식, owner: "2/3", conditions: [core_benchmark, system_loop]}
-  - {item: "블록별 조사량(fluence) 맵 — Ex. 2c 가변 물성용 (R1 Fig. I.12 번호, 참가자 한정 파일)", owner: "1/3", conditions: [core_benchmark]}
+  - {item: "블록별 조사량(fluence) 맵 — Ex. 2c 가변 물성용 (R1 Fig. I.12 번호, 참가자 한정 파일)", conditions: [core_benchmark]}
   # 비연료 블록 유로면적은 PSID 값으로 확보해 geometry.yaml에 반영 (2026-11-26, CRE 유로 치수만 연료와 같게 가정)
-  - {item: "Ex. 2 전체 참가자 비교 결과 (현재 INL R3·R4만 확보)", owner: 1, conditions: [core_benchmark]}
+  - {item: "Ex. 2 전체 참가자 비교 결과 (현재 INL R3·R4만 확보)", conditions: [core_benchmark]}
   # M08 SG–노심 고도차는 보고서 판 1.1 §3.4로 확보해 geometry.yaml에 반영 (2026-11-26)
   # M11 SG He 측 최소 자유유로면적·D_h·환형 상승부 단면은 R19 Table 5.2-2·5.3-8로 계산해 geometry.yaml에 반영 (2026-11-27, #31)
   # M07 cross duct 길이는 5.52 m로 결정 (사용자 2026-11-27, PSID 수평 2구간). M10 110·350 분배는 R19 Fig. 5.3-4로 채움 (#32)
-  - {item: "SG-0 물 온도 확인 (제안 193 °C = 급수 온도)", owner: "1/4", conditions: [system_loop]}
+  - {item: "SG-0 물 온도 확인 (제안 193 °C = 급수 온도)", conditions: [system_loop]}
   # 정상 초기화에서 교체할 질량식 ID는 builder가 lower_plenum.mass로 지정 (2026-11-27, pressure_closure.replaced_residual_id)

@@ -1,4 +1,4 @@
-"""Role 3 노심 고체–유체 열 결합.
+"""노심 고체–유체 열 결합.
 
 ``CoreCoupling`` 규칙과 ``UnitCellCoreCoupling`` 구현. 같은 trial에서 경계마다 열전달률을 한 번만 계산해
 (Q_to_fluid, Q_from_solid)를 돌려준다 (합이 같음, Core가 검사).

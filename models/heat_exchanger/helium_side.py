@@ -1,7 +1,7 @@
-"""Role 4 SG 헬륨 측.
+"""SG 헬륨 측.
 
 ``HeliumSide`` 규칙과 ``SGHeliumSide`` 구현. SG He 측(shell, 하향 유동)을 1D 유한체적 유로로 둔다
-(팀 보고서 [2] 파트 B 커널, Role 2 ``Piping``을 그대로 쓴다).
+(팀 보고서 [2] 파트 B 커널, ``Piping``을 그대로 쓴다).
 
 geometry.yaml ``heat_exchanger.helium_side``:
     elevation_profile_m (10,)  셀 경계 고도 (FSH 1셀 + EES 8셀, FSH–EES 간격은 FSH 셀에 포함, [제안])

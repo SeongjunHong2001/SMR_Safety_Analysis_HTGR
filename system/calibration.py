@@ -1,4 +1,4 @@
-"""Role 5 압력손실 K 보정 (S0 system_loop 정상해, 보고서 식 7).
+"""압력손실 K 보정 (S0 system_loop 정상해, 보고서 식 7).
 
 목표 (geometry.yaml ``pressure_loss_calibration.segments``, PSID R19 Table 5.3-5 설계손실)
     구간마다 비가역 손실 Δp_irr = Σ(마찰 + 형상손실) = design_Pa. 정수압 ρgΔz와 가역 동압 변화(플레넘 베르누이,
@@ -179,7 +179,7 @@ def with_junction_k(inputs: ScenarioInputs, K: dict) -> ScenarioInputs:
     geo = copy.deepcopy(inputs.geometry)
     for j, v in K.items():
         geo["junctions"][j]["K_form"] = float(v)
-    return dataclasses.replace(inputs, geometry=geo)
+    return dataclasses.replace(inputs, geometry=geo, calibrated_junctions=tuple(sorted(K)))
 
 
 def station_pressures(built, y):

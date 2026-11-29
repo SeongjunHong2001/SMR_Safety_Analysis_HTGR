@@ -1,4 +1,4 @@
-"""S0 core_benchmark 실제 계산 (R1 Ex. 2b 경계, 균일 출력분포 [가정]) — Role 5 builder·실행기 경로.
+"""S0 core_benchmark 실제 계산 (R1 Ex. 2b 경계, 균일 출력분포 [가정]) — builder·실행기 경로.
 
 ``system.simulation.run_scenario``로 조립 → 정상해 → 과도 residual 재확인 → 무외란 DASSL 유지 → 출력까지 돌리고
 R1·R3 참고값, 열수지, 판정 기준과 비교한다. 비교값은 판정 기준이 아니며 R3는 다른 출력분포·경계를 썼다
@@ -70,6 +70,11 @@ def test_s0_hold_transient_and_outputs(run):
     assert hold.balance["mass_error_rel_max"] < 1e-10 and hold.balance["energy_error_rel_max"] < 1e-8
     meta = json.loads(report.paths["meta"].read_text(encoding="utf-8"))
     assert meta["scenario"] == "steady_state" and meta["condition"] == "core_benchmark"
+    from system.progress import load_progress_options
+    progress = load_progress_options()
+    assert meta['progress_logging'] == {
+        'basis': 'accepted_steps', 'every_steps': progress.every_steps,
+        'settings_file': progress.settings_file, 'settings_sha256': progress.settings_sha256}
     assert meta["solver"]["hold_transient"]["accepted_steps"] == len(hold.result.orders)
     assert meta["assumptions"] == [] and meta["calibration"] == []
     assert meta["units"]["p_sys"] == "Pa" and meta["code_version"]["commit"]

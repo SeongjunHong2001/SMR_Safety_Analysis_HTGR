@@ -1,4 +1,4 @@
-"""Compressor(주순환기) 압력상승과 헬륨 가열 (Role 2).
+"""Compressor(주순환기) 압력상승과 헬륨 가열.
 
 체적 없는 두 포트 장치. 포트는 ``helium_inlet``(흡입), ``helium_outlet``(토출)이다.
 

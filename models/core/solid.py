@@ -1,4 +1,4 @@
-"""Role 3 노심 고체 모델.
+"""노심 고체 모델.
 
 ``CoreSolid``는 상위 ``Core``의 인터페이스(Protocol)이고 ``UnitCellCoreSolid``가 실제 구현이다.
 
@@ -19,7 +19,7 @@
 에너지식 (노드마다, W)
     ρ c_p(T) V dT/dt − heat_rate − Σ 전도 유입 − (배럴) 외부 링크 열전달률 = 0
     heat_rate는 Core가 넘기는 power − Q_from_solid (고체 격자 순서 ``grid_order``).
-물성: ``physics.heat_transfer.solid_properties.R1SolidProperties`` (Ex. 2b 고정 열전도도), 간극 헬륨은 Role 2 물성.
+물성: ``physics.heat_transfer.solid_properties.R1SolidProperties`` (Ex. 2b 고정 열전도도), 간극 헬륨은 물성.
 """
 from __future__ import annotations
 
