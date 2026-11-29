@@ -1,4 +1,4 @@
-"""잔차식의 크기를 조정하고 후퇴 선 탐색으로 보정량을 줄이는 뉴턴법."""
+"""residual 식의 크기를 조정하고 후퇴 선 탐색으로 보정량을 줄이는 뉴턴법."""
 from dataclasses import dataclass
 import numpy as np
 from scipy import sparse
@@ -12,7 +12,7 @@ class NewtonFailure(RuntimeError):
 
 @dataclass
 class NewtonOptions:
-    """최대 반복 횟수, 잔차 허용오차, 선 탐색에서 허용할 최소 감쇠 계수."""
+    """최대 반복 횟수, residual 허용오차, 선 탐색에서 허용할 최소 감쇠 계수."""
     max_iter: int = 20
     rtol: float = 1e-9
     atol: float = 1e-10
@@ -20,7 +20,7 @@ class NewtonOptions:
 
 @dataclass
 class NewtonResult:
-    """근의 추정값, 수행한 반복 횟수, 척도로 나눈 최종 잔차의 무한대 노름."""
+    """근의 추정값, 수행한 반복 횟수, 척도로 나눈 최종 residual의 무한대 노름."""
     x: np.ndarray
     iterations: int
     residual_norm: float
@@ -28,7 +28,7 @@ class NewtonResult:
 def newton_solve(fun, x0, *, options=None, residual_scale=None,
                  jacobian=None, correction_scale=None, fd_scales=1.0,
                  jacobian_sparsity=None) -> NewtonResult:
-    """잔차 벡터의 크기와 미지수 수가 같은 비선형 연립방정식 fun(x) = 0을 푼다."""
+    """residual 벡터의 크기와 미지수 수가 같은 비선형 연립방정식 fun(x) = 0을 푼다."""
     options = options or NewtonOptions()
     x = np.asarray(x0, dtype=float).copy()
     if x.ndim != 1 or not x.size or not np.all(np.isfinite(x)):
@@ -65,19 +65,19 @@ def newton_solve(fun, x0, *, options=None, residual_scale=None,
         if not np.all(np.isfinite(entries)):
             raise NewtonFailure("Newton Jacobian is non-finite")
         try:
-            # 단위가 다른 잔차식을 비교할 수 있도록 야코비안의 각 행과 우변을 같은 척도로 나눈다.
+            # 단위가 다른 residual 식을 비교할 수 있도록 야코비안의 각 행과 우변을 같은 척도로 나눈다.
             scaled_jac = (jac.multiply(1.0 / scale[:, None]) if sparse.issparse(jac)
                           else jac / scale[:, None])
             dx = solve_linear(scaled_jac, -r / scale)
         except LinearSolveFailure as exc:
             raise NewtonFailure(str(exc)) from exc
-        # 보정 척도가 주어지면 잔차와 함께 보정량의 가중 RMS도 수렴 판정에 사용한다.
+        # 보정 척도가 주어지면 residual과 함께 보정량의 가중 RMS도 수렴 판정에 사용한다.
         small_correction = correction_scale is not None and rms_norm(dx / correction_scale) <= 0.03
         if k > 0 and small_correction and err <= target:
             return NewtonResult(x=x, iterations=k, residual_norm=err)
         if k == options.max_iter:
             break
-        # 전체 보정량부터 시험하고 잔차가 감소할 때까지 보정량을 절반씩 줄인다.
+        # 전체 보정량부터 시험하고 residual이 감소할 때까지 보정량을 절반씩 줄인다.
         damping = 1.0
         while damping >= options.min_damping:
             candidate = x + damping * dx

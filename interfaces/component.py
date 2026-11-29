@@ -1,4 +1,4 @@
-"""전역 DAE에 참여하는 Component의 공통 계약."""
+"""전역 DAE에 참여하는 Component의 공통 규칙."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -6,7 +6,7 @@ from collections.abc import Mapping
 import numpy as np
 
 class Component(ABC):
-    """시간전진이 없는 순수 Residual 제공자.
+    """시간전진이 없는 순수 residual 제공자.
 
     register()는 모듈이 소유한 **독립 변수만** 등록한다.
     다른 모듈 변수가 필요하면 전역 Registry에서 읽는다.

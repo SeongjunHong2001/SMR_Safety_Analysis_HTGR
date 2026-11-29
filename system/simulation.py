@@ -1,15 +1,15 @@
-"""Role 5 실행기: 입력 검사 → 정상해 → 과도 잔차 재확인 → 일치 초기화 → DASSL 무외란 유지 → 보존 진단 → 출력.
+"""Role 5 실행기: 입력 검사 → 정상해 → 과도 residual 재확인 → 일치 초기화 → DASSL 무외란 유지 → 보존 진단 → 출력.
 
 척도 구분
     상태 척도   registry.scale_vector()   — 유한차분 Jacobian 단계, 상태 변화량 비교
-    잔차 척도   system.residual_scales()  — Newton 수렴 판정과 잔차 노름 (scaled ∞-노름)
+    residual 척도   system.residual_scales()  — Newton 수렴 판정과 residual 노름 (scaled ∞-노름)
 풀이 설정은 시나리오 파일의 ``solution`` 절에서 읽는다. config/solver.yaml은 3변수 데모 전용이라 쓰지 않는다.
 
 정상 초기화 (steady_state.yaml solution, interface_spec §5)
     1. builder mode="steady": 폐루프는 p_sys 소유 플레넘의 질량식 1개를 p_sys − p0 = 0으로, SG-0 U는 보정 미지수
     2. ydot = 0 Newton (희소 유한차분 Jacobian: F_y와 F_ydot 비영 패턴의 합집합 + 대각)
-    3. 검증: builder mode="transient"(원래 질량식, 보정 U 고정)에 정상해를 이름별로 옮겨 ydot = 0 잔차를 다시 계산
-    4. 과도 계에서 일치 초기화 후 DASSL로 무외란 유지 적분 — 정상해가 유지되는지와 전역 질량·에너지 수지 확인
+    3. 검증: builder mode="transient"(원래 질량식, 보정 U 고정)에 정상해를 이름별로 옮겨 ydot = 0 residual을 다시 계산
+    4. 과도 시스템에서 일치 초기화 후 DASSL로 무외란 유지 적분 — 정상해가 유지되는지와 전역 질량·에너지 수지 확인
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ class HoldSettings:
 class RunSettings:
     newton: NewtonOptions
     sparse_jacobian: bool
-    steady_residual_max: float          # 정상해·검증 잔차 허용 (scaled ∞-노름)
+    steady_residual_max: float          # 정상해·검증 residual 허용 (scaled ∞-노름)
     hold: HoldSettings | None
 
 
@@ -101,7 +101,7 @@ def residual_pattern(residual, t, y, ydot, *, scale=None):
 
 
 def jacobian_pattern(system, t, y, ydot):
-    """``residual_pattern``을 조립된 계에 적용 (상태 척도 = registry.scale_vector())."""
+    """``residual_pattern``을 조립된 시스템에 적용 (상태 척도 = registry.scale_vector())."""
     return residual_pattern(system.residual, t, y, ydot, scale=system.registry.scale_vector())
 
 
@@ -154,7 +154,7 @@ def solve_steady(built: BuiltSystem, settings: RunSettings) -> SteadyResult:
 
 @dataclass
 class Verification:
-    built: BuiltSystem                 # 과도 계 (원래 질량식, 보정 U 고정)
+    built: BuiltSystem                 # 과도 시스템 (원래 질량식, 보정 U 고정)
     y: np.ndarray
     residual_norm: float
     worst_residual_id: str
@@ -162,7 +162,7 @@ class Verification:
 
 
 def verify_steady(steady: SteadyResult, settings: RunSettings, *, power=None) -> Verification:
-    """정상해를 교체 전 과도 잔차에 ydot = 0으로 넣어 다시 확인한다 (steady_state.yaml solution.verification)."""
+    """정상해를 교체 전 과도 residual에 ydot = 0으로 넣어 다시 확인한다 (steady_state.yaml solution.verification)."""
     reg = steady.built.system.registry
     U = float(reg.get(steady.y, SG_U_KEY)) if SG_U_KEY in reg.names else None
     bt = build_system(steady.built.inputs, mode="transient", U_sg=U, power=power)

@@ -1,7 +1,7 @@
 """S0 system_loop 실제 계산 — Role 5 builder·실행기 경로.
 
-폐루프 정상 초기화(기준압 폐합, SG-0 U 보정, 순환기 유량 지정) → 과도 잔차 재확인 → 무외란 DASSL 유지,
-그리고 보정 U로 만든 과도 계의 출력 증가 과도에서 질량 보존을 본다.
+폐루프 정상 초기화(기준압 조건 설정, SG-0 U 보정, 순환기 유량 지정) → 과도 residual 재확인 → 무외란 DASSL 유지,
+그리고 보정 U로 만든 과도 시스템의 출력 증가 과도에서 질량 보존을 본다.
 
 PSID 정격값은 비교용이며 판정 기준이 아니다. K 보정 전이라 압력은 PSID와 직접 비교하지 않는다 (보정은 test_calibration).
 SG 용기 내부 체적은 R19 치수·도면으로 채웠다(#31·#32). 가정 파일 없이 config만으로 돈다.
@@ -30,7 +30,7 @@ def test_loop_ledger_and_closure(run):
     assert reg.size == len(ids) == 481 and ver.built.system.registry.size == 480
     assert sum(n == "p_sys" for n in reg.names) == 1 and reg.spec("p_sys").owner == "primary_loop"
     assert "lower_plenum.steady_pressure_closure" in ids and "sg.secondary.U_calibration" in ids
-    assert steady.residual_norm < 1e-6 and ver.residual_norm < 1e-6     # 정상해가 교체 전 과도 잔차도 만족
+    assert steady.residual_norm < 1e-6 and ver.residual_norm < 1e-6     # 정상해가 교체 전 과도 residual도 만족
     assert reg.get(steady.y, "p_sys") == pytest.approx(6.3373e6)
 
 

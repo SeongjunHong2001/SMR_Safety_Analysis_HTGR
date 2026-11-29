@@ -1,6 +1,6 @@
 """S0 core_benchmark 실제 계산 (R1 Ex. 2b 경계, 균일 출력분포 [가정]) — Role 5 builder·실행기 경로.
 
-``system.simulation.run_scenario``로 조립 → 정상해 → 과도 잔차 재확인 → 무외란 DASSL 유지 → 출력까지 돌리고
+``system.simulation.run_scenario``로 조립 → 정상해 → 과도 residual 재확인 → 무외란 DASSL 유지 → 출력까지 돌리고
 R1·R3 참고값, 열수지, 판정 기준과 비교한다. 비교값은 판정 기준이 아니며 R3는 다른 출력분포·경계를 썼다
 (steady_state.yaml comparison 주석). 가정 파일 없이 config의 원문·계산 입력만으로 돈다 (#31: 우회 D_h 4A/P_w,
 하부 블록 셀별 D_h를 R1·PSID 치수로 채움).
@@ -39,7 +39,7 @@ def test_s0_heat_balance_and_links_conserve(run):
     he = built.parts["he"]
     h_in = float(he.enthalpy(6.39e6, 532.15))
     h_out = float(built.system.registry.get(y, built.parts["lower_plenum"].port("inlet").h_instream))
-    # 정상: 출력 = 헬륨 엔탈피 증가 + RCCS 손실 (상·하부 헤드 단열)
+    # 정상: 출력 = 헬륨 enthalpy 증가 + RCCS 손실 (상·하부 헤드 단열)
     assert 157.1 * (h_out - h_in) == pytest.approx(3.5e8 - q_rccs, rel=1e-7)
     assert 1.0e5 < q_rccs < 2.0e6
     assert report.energy_balance["relative_imbalance"] < 1e-9

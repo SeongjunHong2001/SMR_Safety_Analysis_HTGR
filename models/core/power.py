@@ -1,6 +1,6 @@
 """Role 3 노심 출력 provider.
 
-``CorePower``(상태 없는 provider)와 ``StatefulCorePower``(점동특성 상태 소유) 계약, 그리고 지정 총출력 구현
+``CorePower``(상태 없는 provider)와 ``StatefulCorePower``(점동특성 상태 소유) 규칙, 그리고 지정 총출력 구현
 ``SpecifiedCorePower``를 둔다.
 
 ``SpecifiedCorePower`` (mode_core_power = "specified_total")

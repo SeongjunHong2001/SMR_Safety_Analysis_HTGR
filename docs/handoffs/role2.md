@@ -40,32 +40,32 @@ rho = he.density(p_sys, h_he)                     # SI, 스칼라·배열 broadc
 | `drho_dh(p, h)` | ∂ρ/∂h│p = −p / (R T² c_p) | kg²/(m³·J) |
 
 - **기체상수:** R = 2077.46 J/(kg·K) (= 8.314 / 0.004002). [제안](2026-11-26)에 따라 R1 세트를 전 계통에 쓴다.
-- **엔탈피 기준:** `T_ref` 기본값은 변수표 `T_he_enthalpy_ref` 제안값 0 K다. 기준을 바꾸면 h 값만 평행이동하고 같은 (p, T)의 밀도·도함수는 같다.
+- **enthalpy 기준:** `T_ref` 기본값은 변수표 `T_he_enthalpy_ref` 제안값 0 K다. 기준을 바꾸면 h 값만 평행이동하고 같은 (p, T)의 밀도·도함수는 같다.
 - **출력 형태:** 입력의 broadcast shape이다. 스칼라 입력은 NumPy 스칼라로 돌려준다.
 - **비물리 입력:** p ≤ 0, T ≤ 0(h로 계산한 T 포함), 비유한 값은 그 원소만 NaN이다. 예외나 경고를 내지 않는다.
-  Newton 선탐색(`solvers/newton.py`)이 비유한 잔차를 거부하므로 시도 상태가 잠시 벗어나도 적분이 멈추지 않는다.
+  Newton 선탐색(`solvers/newton.py`)이 비유한 residual을 거부하므로 시도 상태가 잠시 벗어나도 적분이 멈추지 않는다.
 - **적용 범위 [가정]:** T 300–1900 K (보고서[1] §6.1), p 0.05–8 MPa (시나리오 범위 0.1 MPa 감압 ~ 7.18 MPa 안전밸브 설정압 포함).
   범위 밖 양수 입력도 계산은 한다. 확인은 `in_valid_range(p, T)` (bool 배열), `check_valid_range(p, T, where=...)` (ValueError)로 한다.
-  초기화와 결과 진단에서 호출하고 잔차 계산 안에서는 호출하지 않는다.
+  초기화와 결과 진단에서 호출하고 residual 계산 안에서는 호출하지 않는다.
 - **이상기체 가정:** R1 벤치마크 정의를 따른다. 실기체 보정(KTA 등)은 `mode_he_eos`에 새 모드로 추가할 수 있게 팩토리를 두었다.
 
 ## 1D FVM 보존 커널 (`physics/flow.py`)
 
-팀 보고서 [2] 파트 B §3(엇갈림 격자, C∞ 상류차분, DASSL 잔차)을 Registry를 모르는 순수 함수로 구현했다.
+팀 보고서 [2] 파트 B §3(엇갈림 격자, C∞ 상류차분, DASSL residual)을 Registry를 모르는 순수 함수로 구현했다.
 
 - **격자:** 셀량 (N,), 면 유량 (N+1,). 면 유량은 정격 유동 방향이 양수, 면 0이 장치 입구, 면 N이 출구다.
   포트 유량은 장치로 들어오면 양수이므로 `port_inflows_from_faces(m_faces)` = (+ṁ_0, −ṁ_N).
-- **잔차:**
+- **residual:**
 
 | 함수 | 식 | 단위 |
 | --- | --- | --- |
 | `mass_residual(V, drho_dp, drho_dh, p_sys_dot, h_dot, m_in, m_out)` | V(ρ_p ṗ_sys + ρ_h ḣ) − (ṁ_in − ṁ_out) | kg/s |
 | `energy_residual(rho, V, h, h_dot, p_sys_dot, m_in, h_in*, m_out, h_out*, q_wall)` | ρVḣ − Vṗ_sys + ṁ_out(h*_out − h) − ṁ_in(h*_in − h) − Q | W |
 | `momentum_residual(p_left, p_right, dp_acc, dp_fric, dp_form, dp_grav, dp_comp, include_inertia=False, l_over_A, m_dot_dot)` | (p_R − p_L) + ΔP_acc + ΔP_fric + ΔP_form + ΔP_grav − ΔP_comp [+ (l/A) dṁ/dt] | Pa |
-| `cell_residuals(V=, rho=, drho_dp=, drho_dh=, h=, h_dot=, p_sys_dot=, q_wall=, m_faces=, h_inlet_boundary=, h_outlet_boundary=, m_eps=)` | 한 유로 N셀의 질량·에너지 잔차와 면 엔탈피를 한 번에 | dict |
+| `cell_residuals(V=, rho=, drho_dp=, drho_dh=, h=, h_dot=, p_sys_dot=, q_wall=, m_faces=, h_inlet_boundary=, h_outlet_boundary=, m_eps=)` | 한 유로 N셀의 질량·에너지 residual과 면 enthalpy를 한 번에 | dict |
 
-- **면 엔탈피:** `smooth_upwind`/`face_enthalpies`는 h* = w h_L + (1 − w) h_R, w = ½[1 + tanh(ṁ/ṁ_ε)]이다.
-  면 0의 왼쪽 값은 입구 포트 stream 엔탈피, 면 N의 오른쪽 값은 출구 포트(역류 시 유입) stream 엔탈피로 받는다.
+- **면 enthalpy:** `smooth_upwind`/`face_enthalpies`는 h* = w h_L + (1 − w) h_R, w = ½[1 + tanh(ṁ/ṁ_ε)]이다.
+  면 0의 왼쪽 값은 입구 포트 stream enthalpy, 면 N의 오른쪽 값은 출구 포트(역류 시 유입) stream enthalpy로 받는다.
 - **스무딩 폭:** ṁ_ε = `pressure_loss.mdot_epsilon(ṁ_nom,path)` = 10⁻⁴ ṁ_nom,path (변수표 `eps_mdot_rel`). 경로마다 정격 유량으로 정한다.
 - **관성:** 기본 `delta_inert = false`. 면 유량은 `face_flow_state_kind(False)` = `"algebraic"`로 등록한다. 관성을 켜면 `"differential"`이 되고 `face_inertia_length`로 l/A를 만든다.
 - **보존:** `R_energy + h R_mass`가 보존형 에너지식과 항등이다 (시험으로 확인). Q_wall은 유체로 들어오면 양수.
@@ -101,7 +101,7 @@ rho = he.density(p_sys, h_he)                     # SI, 스칼라·배열 broadc
 
 ## 노심 유체 (`models/core/fluid.py`)
 
-`ParallelChannelCoreFluid`가 `CoreFluid` 계약과 `HeliumInventory`를 구현한다. 상위 `Core`에 `fluid=`로 주입한다.
+`ParallelChannelCoreFluid`가 `CoreFluid` 규칙과 `HeliumInventory`를 구현한다. 상위 `Core`에 `fluid=`로 주입한다.
 
 ```python
 from models.core.fluid import ParallelChannelCoreFluid, initial_from_operation
@@ -126,15 +126,15 @@ core = Core(fluid=fluid, solid=..., power=..., coupling=...)
 
   `p_sys`는 읽기만 한다 (지정 하부 플레넘이 등록). 포트는 `helium_inlet`(상부 플레넘 150 쪽), `helium_outlet`(하부 플레넘 230 쪽)이고
   Core 밖에서는 `fluid.helium_inlet/outlet`이다.
-- **잔차** (ID `{name}.{유로}.mass[i]`, `.energy[i]`, `.momentum[j]`, `{name}.helium_*.flow_sum`, `.outflow_enthalpy`, `{name}.bypass.type_I_fraction`):
+- **residual** (ID `{name}.{유로}.mass[i]`, `.energy[i]`, `.momentum[j]`, `{name}.helium_*.flow_sum`, `.outflow_enthalpy`, `{name}.bypass.type_I_fraction`):
   - 유로마다 질량 17 + 에너지 17 + 운동량 18
-  - 포트마다 유량 합(포트 유량 = 유로 경계면 유량 합)과 유출 엔탈피 혼합(나가는 유로 유량으로 매끄럽게 가중) 2개
+  - 포트마다 유량 합(포트 유량 = 유로 경계면 유량 합)과 유출 enthalpy 혼합(나가는 유로 유량으로 매끄럽게 가중) 2개
   - 나머지 포트 식 2개는 접속부(StreamJunction)가 준다.
 - **운동량 경계:** 플레넘–유로 면은 베르누이 동압(`plenum_boundary_acceleration_dp`) + 정·역류 K로, 입구 정압강하 1.5 q, 출구 순변화 0
   (보고서 [2] D §4.3, 기본 `inlet_K=(0.5, 1.0)`, `outlet_K=(1.0, 0.5)`). 내부 면은 열가속 + 단면 변화(`face_acceleration_dp`), 반셀 마찰·중력, 선택적 `face_K`.
 - **우회:** `mode_bypass="type_I_fixed_fraction"`(S0 벤치마크)은 분율식 ṁ_bypass,0 − f Σṁ_k,0 = 0과 미지수 `dp_bypass_cal`을 더한다
   (f 기본 = Σ `type_I_fraction` = 0.11). `"calibrated_parallel"`은 `bypass_K_cal`을 필수로 받아 우회 출구 면 K에 더하고 압력차로 유량을 푼다.
-- **열률:** `residual(..., heat_rate=)`의 heat_rate는 유체로 들어오는 W 배열 (51,)이고 순서는 `cell_order` (average 17 → hot 17 → bypass 17)다.
+- **열전달률:** `residual(..., heat_rate=)`의 heat_rate는 유체로 들어오는 W 배열 (51,)이고 순서는 `cell_order` (average 17 → hot 17 → bypass 17)다.
 - **Role 3 결합용:** `coupling_state(t, y, context)`는 셀 순서대로 `T_bulk, rho, mu, k, cp, m_dot(셀 양 면 평균), D_h, A_flow, dz`
   (각 (51,)), `p_sys`, `shape`(유로 형상 문자열)를 돌려준다. `McEligotConvection.coefficient(state, geometry)`에 바로 넣을 수 있다.
 - **출력:**
@@ -162,25 +162,25 @@ core = Core(fluid=fluid, solid=..., power=..., coupling=...)
 `Piping(nodes["hot_duct"], he, name="hot_duct", initial=dict(m_dot, T, p), inlet=("plenum", 0.5, 1.0), outlet=("pipe", 0, 0), heat_source=None)`
 - **config:** `flow_network.nodes.<이름>`의 `cells`, `flow_area_m2`, `hydraulic_diameter_m`, `length_m`, `z_inlet_m`, `z_outlet_m`
   (선택 `roughness_m`, `shape`). null이면 `ModelInputMissing: config/geometry.yaml: missing required input flow_network.nodes.<이름>.<키>`.
-- **상태·잔차:** 노심 유체 한 유로와 같은 1D FVM이다 (질량 N, 에너지 N, 운동량 N+1, 포트 4).
+- **상태·residual:** 노심 유체 한 유로와 같은 1D FVM이다 (질량 N, 에너지 N, 운동량 N+1, 포트 4).
 - **경계 면:** `("plenum", K_f, K_r)`는 플레넘 베르누이 ±q + K, `("pipe", K_f, K_r)`는 K만 넣는다.
-- **벽 열:** 기본 단열. `heat_source(t, y, context, pipe)`가 (N,) W를 주면 에너지식에 넣는다. 루프 시험의 SG-0 모양 열침원이 이 경로다.
+- **벽 열:** 기본 단열. `heat_source(t, y, context, pipe)`가 (N,) W를 주면 에너지식에 넣는다. 루프 시험의 SG-0 모양 heat sink가 이 경로다.
 - **구현 정리:** 노심 유체와 배관은 같은 면 압력 항 함수 `pressure_loss.channel_face_terms`를 쓴다 (리팩터링 뒤 노심 유체 시험 결과 동일).
 
-- **열 링크용 추가 (Role 4 단계에서):** `Piping.z_faces`(셀 경계 고도), `Piping.coupling_state()`(노심 유체와 같은 키). riser 벽 열은 `heat_source`가 링크 열률을 읽어 받는다.
+- **열 링크용 추가 (Role 4 단계에서):** `Piping.z_faces`(셀 경계 고도), `Piping.coupling_state()`(노심 유체와 같은 키). riser 벽 열은 `heat_source`가 링크 열전달률을 읽어 받는다.
 - **SG He 측용 추가 (Role 4 SG-0 단계):** config `z_faces_m`(비균일 수직 셀, `cells`·`length_m`·`z_*` 대신), `residual_with_heat(t, y, ydot, context, q)`(상위 조립기가 넘긴 벽 열).
 
 ### 플레넘 `Plenum` (`models/plenum/plenum.py`)
 
 `Plenum(nodes["lower_plenum"], he, name="lower_plenum", initial=..., port_labels=("from_core", "to_hot_duct"), owns_p_sys=True, steady_pressure_closure=None)`
 - **포트:** 실제 접속 수만큼 `helium_ports[i]`. 고도는 `port_elevations`(기본 `[z_inlet_m, z_outlet_m]`)이고, 라벨로 `plenum.port("to_core")`처럼 찾는다.
-- **잔차:**
+- **residual:**
   - 질량 V(ρ_p ṗ_sys + ρ_h ḣ) − Σṁ_i, 에너지 ρVḣ − Vṗ_sys + Σ s⁺(ṁ_i)(h − h_instream,i) − Q
-  - 포트마다 압력 p_port,i = p + ρ g (z_ref − z_i)와 유출 엔탈피 h_outflow,i = h
+  - 포트마다 압력 p_port,i = p + ρ g (z_ref − z_i)와 유출 enthalpy h_outflow,i = h
   - z_ref는 `z_bottom_m`·`z_top_m`의 중간이다.
 - **지정 하부 플레넘 (`owns_p_sys=True`):**
   - 전역 `p_sys`를 differential·owner `primary_loop`로 한 번 등록하고, 국부 기준식 `{name}.pressure_reference` (p − p_sys = 0)를 더한다.
-  - 정상 초기화용 인스턴스에 `steady_pressure_closure=p0`을 주면 자기 질량식을 p_sys − p0 = 0으로 바꾼다 (D2 기준압 폐합).
+  - 정상 초기화용 인스턴스에 `steady_pressure_closure=p0`을 주면 자기 질량식을 p_sys − p0 = 0으로 바꾼다 (D2 기준압 조건 설정).
   - 과도 인스턴스는 원래 질량식을 쓴다.
 - **체적 미확보 노드 (M10):** 110, 300, 330, 350은 `volume_m3`가 null이라 `ModelInputMissing`이 난다 (시험으로 확인).
 
@@ -191,23 +191,23 @@ core = Core(fluid=fluid, solid=..., power=..., coupling=...)
 - **`mode="performance"`:** `performance`(예: `QuadraticPerformance`)와 `speed_schedule(t)`가 필수다. 유량은 루프 운동량이 정한다.
   `QuadraticPerformance`는 ΔP = (ρ/ρ_R) ΔP_R (c0 α² + c1 α ν − c2 ν|ν|)이다. 변수표 부호 규약(c0 + c1 − c2 = 1)을 따르고 계수 기본값은 없다.
 - **`mode="coastdown_inertia"`:** 회전자 관성 `I_circ_rotor`가 미확보(M09)라 `ModelInputMissing`을 낸다.
-- **잔차:** 질량 ṁ_in + ṁ_out = 0, 운동량 p_out − p_in − ΔP = 0, 양방향 유출 엔탈피 2개(+ 유량식).
+- **residual:** 질량 ṁ_in + ṁ_out = 0, 운동량 p_out − p_in − ΔP = 0, 양방향 유출 enthalpy 2개(+ 유량식).
 - **헬륨 가열 [가정]:** Q = Q_rated (|ṁ|_sm/ṁ_rated)³, Q_rated는 `rated_heat_to_helium_W` 3.1 MW. 정격 승온은 3.8 K로 PSID와 같다.
 
 ### Role 2 장치만으로 닫은 1차 루프 시험 (`tests/components/test_primary_loop_role2.py`)
 
 - **구성:**
-  - 실제 노드: 하부 플레넘(p_sys 소유) → hot duct → [SG 대용 배관, SG-0 모양 열침원 물 193 °C·UA 1.7 MW/K]
+  - 실제 노드: 하부 플레넘(p_sys 소유) → hot duct → [SG 대용 배관, SG-0 모양 heat sink 물 193 °C·UA 1.7 MW/K]
     → [340 대용 배관] → 순환기(유량 지정) → [110 대용 배관] → cold annulus → RV 입구 플레넘 → riser → 상부 플레넘
     → 노심 유체(평균·고온 유로) → 하부 플레넘
   - 연결은 실제 `StreamJunction` 11개, 고도 체인은 geometry 값으로 닫힌다. [대용] 3개는 Role 4 SG와 미확보 노드(M10·M11) 자리다.
 - **정상 결과** (260 미지수, 약 3 s):
-  - p_sys = 6.3373 MPa (기준압 폐합), 하부 플레넘 국부압 = p_sys
-  - 열수지: 노심 350 + 순환기 3.1 = 열침원 353.1 MW
+  - p_sys = 6.3373 MPa (기준압 조건 설정), 하부 플레넘 국부압 = p_sys
+  - 열수지: 노심 350 + 순환기 3.1 = heat sink 353.1 MW
   - 순환기 승압 41 kPa (형상손실 K 미보정이라 PSID 91 kPa보다 작음)
   - 재고량 약 1,650 kg (대용 체적 포함)
 - **과도 결과** (출력 10 % 증가, 2 s, 희소 Jacobian 패턴 사용, 약 25 s):
-  - 닫힌 루프 질량이 1e-7 이내로 보존되고, 내부에너지 변화 = ∫(노심 + 순환기 − 열침원) dt (2 % 이내, 사다리꼴 적분)
+  - 닫힌 루프 질량이 1e-7 이내로 보존되고, 내부에너지 변화 = ∫(노심 + 순환기 − heat sink) dt (2 % 이내, 사다리꼴 적분)
   - p_sys 상승
 
 ### 남은 일 (5단계)
@@ -231,7 +231,7 @@ core = Core(fluid=fluid, solid=..., power=..., coupling=...)
 - **물성 6행:** `T_he`, `T_he_enthalpy_ref`, `rho_he`, `drho_dp_he`, `drho_dh_he`, `k_he`.
   값은 바꾸지 않고 코드 참조와 식을 연결한다. `k_he`의 상태 "KTA 채택 제안"은 R1 식 채택으로 바꾼다.
 - **유동·압력손실 15행:**
-  - 상태와 잔차: `m_dot_fluid_face`, `h_fluid_upwind`, `R_fluid_mass`, `R_fluid_energy`, `R_fluid_momentum`
+  - 상태와 residual: `m_dot_fluid_face`, `h_fluid_upwind`, `R_fluid_mass`, `R_fluid_energy`, `R_fluid_momentum`
   - 압력손실 항: `dp_fluid_fric`, `dp_fluid_form`, `dp_fluid_grav`, `dp_fluid_acc`
   - 마찰 설정: `f_D_fluid`(상태 "상관식 충돌" → Churchill 채택), `mode_friction`, `Phi_fluid_laminar`(1 / 2/3), `K_form_fluid_rev`
   - 수치 설정: `delta_inert`, `eps_mdot_rel`
@@ -247,8 +247,8 @@ core = Core(fluid=fluid, solid=..., power=..., coupling=...)
 - **다른 patch와 겹치는 행:** `p_sys`, `V_plenum`, `Q_dot_circ`, `I_circ_rotor`는 role1 patch가 값·코드 참조를 이미 다루므로 중복 행을 만들지 않았다.
   `p_sys` 등록 위치는 `models/plenum/plenum.py` (`owns_p_sys=True`)다.
 `c_p_he`, `c_v_he`, `R_he`, `mu_he`, `mode_he_eos`는 role1 patch가 이미 R1 값과 물성 파일로 연결하므로 중복 행을 만들지 않았다.
-`docs/registry_patches/role2/equation_patch.csv`는 만들지 않았다. 질량·에너지·운동량 잔차는 방정식표에 이미 있는 저마하수 계약식이고,
-이번에는 그 식을 계산하는 함수만 구현했다. 실제 Component(노심 유체·플레넘·배관)를 등록할 때 방정식 ID·잔차 수를 patch로 낸다.
+`docs/registry_patches/role2/equation_patch.csv`는 만들지 않았다. 질량·에너지·운동량 residual은 방정식표에 이미 있는 저마하수 규칙식이고,
+이번에는 그 식을 계산하는 함수만 구현했다. 실제 Component(노심 유체·플레넘·배관)를 등록할 때 방정식 ID·residual 수를 patch로 낸다.
 
 ## 시험
 
@@ -261,7 +261,7 @@ python main.py --demo                 # 최종 상태 [316.19074506, 306.6433514
 
 `tests/physics/test_helium_properties.py`가 확인하는 것:
 Protocol 만족, 파일 계수와 R = R_u/M·c_v = c_p − R 일관성, Role 1 `helium.csv` 51행 일치, R1 원식(bar 단위) 재현,
-엔탈피 왕복과 이상기체 관계, 엔탈피 기준 변경 불변성, 밀도 도함수와 중앙차분 일치, broadcasting·스칼라 출력,
+enthalpy 왕복과 이상기체 관계, enthalpy 기준 변경 불변성, 밀도 도함수와 중앙차분 일치, broadcasting·스칼라 출력,
 비물리 입력의 NaN 처리(경고 없음), 적용 범위 판정, `operation.yaml` 정격 분포 10개 지점의 범위·밀도 일치, 팩토리 모드 선택, 잘못된 계수 거부.
 실제 HTGR 열수력 정확도 시험은 아니다.
 
@@ -272,12 +272,12 @@ Protocol 만족, 파일 계수와 R = R_u/M·c_v = c_p − R 일관성, Role 1 `
   - Churchill 천이 구간 연속성: 격자를 반으로 줄이면 기울기 변화도 반으로 줄어듦
   - 반셀 가중, 형상손실의 방향 전환·단조성, 급확대·급축소 K, 중력·가속 부호, 입력 정책
 - **유동 (보고서 B §5.3 검증 계획):**
-  - ① 17셀 가열 채널 정상해 질량·에너지 잔차 < 10⁻¹⁰
+  - ① 17셀 가열 채널 정상해 질량·에너지 residual < 10⁻¹⁰
   - ② 밀폐 정적 가열 Vṗ_sys = (γ−1)Q = 0.6664 Q
   - ③ 유동 역전 연속성
-  - 보존형 항등, 역류 시 하류 경계 엔탈피, 포트 부호, 운동량 잔차·관성 스위치, shape 검사
+  - 보존형 항등, 역류 시 하류 경계 enthalpy, 포트 부호, 운동량 residual·관성 스위치, shape 검사
 
-`tests/components/test_core_fluid.py` (9개)는 실제 geometry·R1 물성과 시험 전용 경계(포트 조건·p_sys 이완식)·지정 열률로 확인한다:
+`tests/components/test_core_fluid.py` (9개)는 실제 geometry·R1 물성과 시험 전용 경계(포트 조건·p_sys 이완식)·지정 열전달률로 확인한다:
 - **구조:** 미지수 166개 정방, 포트 이름, `cell_order`, 정상·과도 반복행렬 full rank
 - **정격 정상해:**
   - 열수지(혼합 출구 = 입구 + Q/(ṁ c_p))
@@ -295,9 +295,9 @@ Protocol 만족, 파일 계수와 R = R_u/M·c_v = c_p − R 일관성, Role 1 `
 ## 면 압력 항 공개 (2026-11-27, Role 5 K 보정용)
 
 - `Piping.face_pressure_terms(t, y, context)`, `ParallelChannelCoreFluid.face_pressure_terms(...)`(유로별 dict), `SGHeliumSide.face_pressure_terms(...)`.
-  - 잔차와 같은 `channel_face_terms` 계산(공용 `_face_terms`)으로 면별 `acc·fric·form·grav` [Pa]와 `m`(면), `rho`·`A`(셀)를 준다.
+  - residual과 같은 `channel_face_terms` 계산(공용 `_face_terms`)으로 면별 `acc·fric·form·grav` [Pa]와 `m`(면), `rho`·`A`(셀)를 준다.
   - Type I 우회 유로는 `dp_cal`도 준다.
-  - 잔차에는 영향이 없다 (진단·보정 전용).
+  - residual에는 영향이 없다 (진단·보정 전용).
 - 연결부 K는 builder가 `geometry.junctions.<J>.K_form`(증분)을 인접 유로 면의 경계 K에 더해 넣는다.
   - 배관·SG: `inlet`/`outlet` 튜플
   - 노심: 유로별 `face_K`

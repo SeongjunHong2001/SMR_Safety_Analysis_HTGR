@@ -11,7 +11,7 @@
 #     문제로, 입구 유량·온도와 출구 압력을 경계로 준다. 벤치마크 결과와
 #     비교하고, 벤치마크형 과도 S1–S3의 초기상태로 쓴다.
 #   conditions.system_loop
-#     순환기·덕트·SG-0 열침원을 포함한 1차계통 폐루프 정상상태 (PSID 분포).
+#     순환기·덕트·SG-0 heat sink를 포함한 1차계통 폐루프 정상상태 (PSID 분포).
 #     압력손실 K 보정과 계통 과도(S1b 등)의 초기상태에 쓴다.
 #   압력 분포는 PSID 절대압 기준이다 ([제안] 2026-11-26, 보고서 D2). 루프는 하부 플레넘
 #   6.3373 MPa(a)이고, 벤치마크 비교 조건만 R1 정의대로 노심 출구 6.39 MPa를 경계로 쓴다.
@@ -97,7 +97,7 @@ conditions:
   # 1차계통 폐루프 정격 정상상태 — PSID 분포 (R19 Table 5.1-1, 5.3-5)
   # -------------------------------------------------------------------
   system_loop:
-    description: 순환기·cross duct·SG-0 열침원을 포함한 폐루프 정격 정상상태
+    description: 순환기·cross duct·SG-0 heat sink를 포함한 폐루프 정격 정상상태
     domain:
       nodes: [100, 110, 120, 130, 140, 150, 200, 210, 220, 230, 240, 300, 310, 320, 330, 340, 350]
       heat_structures: [HS-01, HS-02, HS-03, HS-04, HS-05, HS-06, HS-07, HS-08, HS-09, HS-10, HS-11]
@@ -116,7 +116,7 @@ conditions:
     circulator:
       boundary_type: prescribed_mass_flow  # [제안] 2026-11-26. 성능곡선·관성 미확보 (M09) → 유량 지정, 승압은 결과
       mass_flow_kg_s: 157.1
-      heat_to_helium_W: 3100000            # [원문] 순환기 입열 3.1 MW
+      heat_to_helium_W: 3100000            # [원문] 순환기 heat input 3.1 MW
       rotation_rate_rad_s: 649.26          # 기록용. 유량 지정 방식에서는 쓰지 않음
     mlsv: open
 
@@ -128,7 +128,7 @@ conditions:
       calibrate: overall_U_W_m2K           # 정상해에서 U를 보정 (K 보정과 함께)
       calibration_target_helium_outlet_K: 528.15   # [원문] SG He 출구 255 °C → 제거열 ≈ 352.2 MW가 결과로 나옴
       # 물 온도가 일정하고 U가 정해지면 제거열이 He 온도에 따라 정해지므로 정상해가 잘 정의된다
-      # (열량을 직접 지정하면 노심·순환기 입열과 정확히 같아야만 정상해가 있다).
+      # (열량을 직접 지정하면 노심·순환기 heat input과 정확히 같아야만 정상해가 있다).
 
     reactor:
       thermal_power_W: 350000000
@@ -178,12 +178,12 @@ conditions:
 # ---------------------------------------------------------------------
 solution:
   method: solve_steady_state       # ydot = 0 Newton (system/simulation.py solve_steady)
-  fallback: pseudo_transient       # [미구현] 정상 폐합(p_sys − p0)·U 보정 계는 그대로 적분할 수 없어 과도 계로 따로 구성해야 함
-  verification: 정상해를 교체 전 과도 잔차에 ydot = 0으로 넣어 다시 확인 (interface_spec §5)
+  fallback: pseudo_transient       # [미구현] 정상 조건 설정(p_sys − p0)·U 보정 시스템은 그대로 적분할 수 없어 과도 시스템으로 따로 구성해야 함
+  verification: 정상해를 교체 전 과도 residual에 ydot = 0으로 넣어 다시 확인 (interface_spec §5)
   jacobian: sparse_finite_difference   # F_y·F_ydot 비영 패턴(초기 추정값에서 한 번) + 색칠 유한차분
-  newton: {max_iter: 30, rtol: 1.0e-9, atol: 1.0e-10}   # 척도 잔차 ∞-노름 기준 (solvers.newton)
+  newton: {max_iter: 30, rtol: 1.0e-9, atol: 1.0e-10}   # 척도 residual ∞-노름 기준 (solvers.newton)
   acceptance:
-    scaled_residual_max: 1.0e-6    # 정상해와 과도 잔차 재확인 모두 (잔차 척도 = Component residual_scales)
+    scaled_residual_max: 1.0e-6    # 정상해와 과도 residual 재확인 모두 (residual 척도 = Component residual_scales)
   hold_transient:                  # 검증된 정상해에서 일치 초기화 후 무외란 DASSL 유지 — 정상 유지·전역 질량/에너지 수지 확인
     t_end_s: 10.0                  #   데모용 config/solver.yaml(0–5 s)과 별개
     dt_initial_s: 0.05

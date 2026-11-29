@@ -6,7 +6,7 @@ from .newton import newton_solve
 def consistent_initialize(residual, t0, y_guess, differential_mask, *,
                           ydot_guess=None, options=None, residual_scale=None,
                           correction_scale=None, jacobian_sparsity=None):
-    """미분 상태는 고정하고 대수 상태의 변화율은 0으로 두어 초기 잔차식 F=0을 푼다."""
+    """미분 상태는 고정하고 대수 상태의 변화율은 0으로 두어 초기 residual 식 F=0을 푼다."""
     y0 = np.asarray(y_guess, dtype=float).copy()
     mask = np.asarray(differential_mask, dtype=bool)
     if y0.ndim != 1 or not y0.size or mask.shape != y0.shape:

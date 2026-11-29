@@ -6,7 +6,15 @@ output/results/*.csv
 output/results/*.json
 output/logs/*
 output/figures/*
-outputs/
+outputs/*
+!outputs/code_guide/
+outputs/code_guide/*
+!outputs/code_guide/HTGR_코드_구조_및_실행흐름_설명서.docx
+!outputs/code_guide/code_guide_manifest.json
+!outputs/model_review/
+outputs/model_review/*
+!outputs/model_review/HTGR_모델_노드_통합점검.docx
+!outputs/model_review/HTGR_모델_노드_통합점검.json
 !output/results/.gitkeep
 !output/logs/.gitkeep
 !output/figures/.gitkeep

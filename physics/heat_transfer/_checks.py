@@ -4,7 +4,7 @@
     - 기하·상수 입력(면적, 길이, 수력직경, sigma)이 음수·비유한이면 ValueError. 설정 오류다.
     - 상태에서 계산한 계수(k, h_conv, Nu, emissivity)가 NaN이면 그대로 NaN을 전달하고,
       유한한 음수면 ValueError. 상관식/물성 구현 오류를 숨기지 않는다.
-    - 온도가 0 이하이거나 비유한이면 그 원소만 NaN. Newton 선탐색이 비유한 잔차를 거부한다.
+    - 온도가 0 이하이거나 비유한이면 그 원소만 NaN. Newton 선탐색이 비유한 residual을 거부한다.
 """
 import numpy as np
 

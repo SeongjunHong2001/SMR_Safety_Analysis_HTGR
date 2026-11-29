@@ -42,9 +42,9 @@ class FixedSystemPressure(Component):
 
 
 class PortBoundary(Component):
-    """잘린 연결부의 포트 하나에 유량 또는 압력, 그리고 들어오는 stream 엔탈피를 지정한다 (잔차 2개).
+    """잘린 연결부의 포트 하나에 유량 또는 압력, 그리고 들어오는 stream enthalpy를 지정한다 (residual 2개).
 
-    ``FluidStreamPort``의 포트 잔차 2개(압력/유량 중 하나, h_instream)를 StreamJunction 대신 준다.
+    ``FluidStreamPort``의 포트 residual 2개(압력/유량 중 하나, h_instream)를 StreamJunction 대신 준다.
     """
 
     def __init__(self, name, port, *, h_in, m_dot=None, p=None):

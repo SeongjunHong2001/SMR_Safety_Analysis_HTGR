@@ -1,4 +1,4 @@
-"""Role 4 SG-specific correlation contract; no unvalidated default."""
+"""Role 4 SG-specific correlation interface rule; no unvalidated default."""
 from typing import Protocol
 from interfaces.contracts import HeatTransferCorrelation
 
