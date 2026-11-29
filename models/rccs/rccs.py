@@ -1,8 +1,8 @@
 """RCCS (Role 4).
 
 ``RCCS``        RCCS-1 공기 순환 모델 자리. 공기 경로 입력(패널·굴뚝, chimney_height_m 상충)이 없어 미구현.
-``RCCS0Sink``   RCCS-0 고정 온도 열침원 (독립 상태 없음). RPV 외면 → 원자로 공동 → RCCS 경계(r 4.633 m)로
-                복사와 정체 공기 전도를 한 경로로 계산하는 ThermalLink 전달 함수다 (side a = RPV, side b = 열침원).
+``RCCS0Sink``   RCCS-0 고정 온도 heat sink (독립 상태 없음). RPV 외면 → 원자로 공동 → RCCS 경계(r 4.633 m)로
+                복사와 정체 공기 전도를 한 경로로 계산하는 ThermalLink 전달 함수다 (side a = RPV, side b = heat sink).
                 Q_i = ε_eff σ A_i (T_i⁴ − T_s⁴) + 2π k_air Δz_i (T_i − T_s) / ln(r_s / r_o)
                 ε_eff = 1/(1/ε_RPV + (r_o/r_s)(1/ε_RCCS − 1)) (동심 원통), A_i = 2π r_o Δz_i
                 R1 Table I.10: 경계 30 °C, ε 0.80, 하부 단열. RPV ε 0.85, 공기 0.068 W/(m·K) (R1 Table AIV.1).

@@ -13,4 +13,4 @@ class Boundary(Component):
         raise NotImplementedError("Boundary: 변수/방정식 확정 후 등록")
 
     def residual(self, t, y, ydot, context):
-        raise NotImplementedError("Boundary: 공간 이산화 잔차 방정식 구현 필요")
+        raise NotImplementedError("Boundary: 공간 이산화 residual 방정식 구현 필요")

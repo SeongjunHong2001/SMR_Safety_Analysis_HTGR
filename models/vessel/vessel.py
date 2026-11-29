@@ -2,8 +2,8 @@
 
 ``Vessel``  RPV 측벽을 축방향 N셀(반경 방향 1노드)로 둔다. 상태 ``{name}.T`` (N,) differential.
             내·외면 온도는 같은 노드라 포트 ``inner_surface[i]``, ``outer_surface[i]``가 같은 키를 가리킨다
-            (별칭, 저장항 중복 없음). 열은 ThermalLink 열률(context.heat_rates)로만 받는다.
-            에너지식: ρ c_p V dT/dt − Σ 링크 열률 − 축방향 전도 = 0.
+            (별칭, 저장항 중복 없음). 열은 ThermalLink 열전달률(context.heat_rates)로만 받는다.
+            에너지식: ρ c_p V dT/dt − Σ 링크 열전달률 − 축방향 전도 = 0.
             상·하부 헤드(HS-09, HS-10)는 이 모델에 없다 (단열) [가정].
 ``SurfaceFluidConvection``  고체 표면 온도 배열과 1D 배관 유체(Piping) 사이 대류 링크.
             축방향 격자가 달라도 고도 겹침 비율로 대응시키고(보존), 대류에 고체 측 직렬 저항(반두께 전도,
@@ -144,7 +144,7 @@ class SurfaceFluidConvection:
     solid_T(y, context) → (n_s,) K, z_solid (n_s+1,) 고도, area (n_s,) m² (대류 면적, 고체 셀 기준)
     pipe: Piping (coupling_state, z_faces), correlation: HeatTransferCorrelation
     series(T_s, T_f, p) → (n_s,) W/K 고체 쪽 직렬 컨덕턴스 (None이면 대류만)
-    Q_i = (T_s,i − T_f,i) G_h G_s/(G_h + G_s), T_f,i = Σ_j W_ij T_j, 유체 셀 j 수열 = Σ_i W_ij Q_i (보존)
+    Q_i = (T_s,i − T_f,i) G_h G_s/(G_h + G_s), T_f,i = Σ_j W_ij T_j, 유체 셀 j heat input = Σ_i W_ij Q_i (보존)
     h는 벽온도 두 번 평가 (T_wall = T_s → 직렬 분배 T_w → h).
     """
 

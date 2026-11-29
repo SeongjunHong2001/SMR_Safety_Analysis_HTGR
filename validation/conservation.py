@@ -1,7 +1,7 @@
 """전역 보존 진단 (Role 5).
 
 ``balance_residual``은 단순 산술 유틸리티다. 아래 함수들은 builder가 만든 실제 계통(BuiltSystem)에서
-전역 질량·에너지를 진단한다. 진단값이며 과도 잔차식에 들어가지 않는다 (국부 질량·에너지식이 해를 정한다).
+전역 질량·에너지를 진단한다. 진단값이며 과도 residual 식에 들어가지 않는다 (국부 질량·에너지식이 해를 정한다).
 
 정의 (저마하수, 운동·위치에너지 무시, h = c_p (T − T_ref))
     M_he_loop    = Σ_i ρ(p_sys, h_i) V_i                         He 체적마다 한 번 (builder.inventory)
@@ -9,9 +9,9 @@
     U_solid_total= Σ_j ∫_{T_ref}^{T_j} C_j(T) dT                  노심 고체 + RPV [J]. 흑연 c_p(T)가 온도에 따라 크게
                                                                  변하므로 C·T가 아니라 적분 (Gauss–Legendre 8점, T_ref 300 K)
 전역 에너지 수지 (내부 열교환 — 고체↔He, 배럴↔riser, riser↔RPV — 은 서로 상쇄되어 나타나지 않는다)
-    d(U_he + U_solid)/dt = P_core + Q_circulator − Q_SG − Q_RCCS + Σ_bc ṁ h        (개방 영역만 경계 엔탈피 유속)
-    순환기 입열 Q_circulator는 축일이 He에 준 에너지 전체(모델에서 He 엔탈피 상승)이고, 압력일 V ṗ_sys는
-    U_he 정의(−p_sys V)에 들어 있다. SG-0 물과 RCCS-0 냉각면은 계통 밖 열침원이다.
+    d(U_he + U_solid)/dt = P_core + Q_circulator − Q_SG − Q_RCCS + Σ_bc ṁ h        (개방 영역만 경계 enthalpy 유속)
+    순환기 heat input Q_circulator는 축일이 He에 준 에너지 전체(모델에서 He enthalpy 상승)이고, 압력일 V ṗ_sys는
+    U_he 정의(−p_sys V)에 들어 있다. SG-0 물과 RCCS-0 냉각면은 계통 밖 heat sink이다.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def balance_residual(accumulation_rate, source_rate, sink_rate):
 # 저장량
 # ---------------------------------------------------------------------------------------------
 def _enthalpy_keys(component):
-    """He 체적 장치의 셀 엔탈피 상태 키 (helium_volumes와 같은 순서)."""
+    """He 체적 장치의 cell enthalpy (h) 상태 키 (helium_volumes와 같은 순서)."""
     from models.core.fluid import ParallelChannelCoreFluid
     from models.heat_exchanger.helium_side import SGHeliumSide
 
@@ -106,10 +106,10 @@ def solid_energy(built, t, y) -> float:
 
 
 # ---------------------------------------------------------------------------------------------
-# 경계 열률과 유속
+# 경계 열전달률과 유속
 # ---------------------------------------------------------------------------------------------
 def boundary_rates(built, t, y) -> dict:
-    """전역 경계 항 [W]: 노심 출력, 순환기 입열, SG 제거열, RCCS 제거열, 개방 경계 엔탈피 유속."""
+    """전역 경계 항 [W]: 노심 출력, 순환기 heat input, SG 제거열, RCCS 제거열, 개방 경계 enthalpy 유속."""
     system = built.system
     out = system.outputs(t, y)
     rates = system._trial_context(t, y).heat_rates
@@ -140,7 +140,7 @@ def boundary_mass_flux(built, t, y) -> float:
 
 
 def steady_energy_balance(built, t, y) -> dict:
-    """정상해 전역 에너지 수지: 순 열률과 노심 출력 대비 비."""
+    """정상해 전역 에너지 수지: 순 열전달률과 노심 출력 대비 비."""
     terms = boundary_rates(built, t, y)
     terms["relative_imbalance"] = abs(terms["net_W"]) / max(abs(terms["core_power_W"]), 1.0)
     return terms

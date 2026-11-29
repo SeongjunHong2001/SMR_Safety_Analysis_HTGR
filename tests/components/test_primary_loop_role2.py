@@ -2,7 +2,7 @@
 
 실제 geometry.yaml 노드(하부·상부 플레넘, RV 입구, riser, cold annulus, hot duct)와 노심 유체를 StreamJunction으로
 연결하고, 아직 없는 SG(Role 4)와 미확보 노드(110, 340: M10·M11)는 시험 전용 배관으로 대신한다.
-SG 대용 배관은 일정 온도 물(193 °C)로 열을 빼는 SG-0 모양 열침원이다. 실제 HTGR 정상상태 결과가 아니다.
+SG 대용 배관은 일정 온도 물(193 °C)로 열을 빼는 SG-0 모양 heat sink이다. 실제 HTGR 정상상태 결과가 아니다.
 """
 from pathlib import Path
 
@@ -63,7 +63,7 @@ class SystemPressure(Component):
 
 
 class PortBC(Component):
-    """단독 시험 전용: 포트 하나에 압력 또는 유량, 그리고 유입 엔탈피를 지정."""
+    """단독 시험 전용: 포트 하나에 압력 또는 유량, 그리고 유입 enthalpy를 지정."""
 
     def __init__(self, name, port, *, p=None, m=None, T_in):
         self.name, self.port, self.p, self.m = name, port, p, m
@@ -170,7 +170,7 @@ def test_quadratic_performance_requires_consistent_coefficients():
 
 # ------------------------------------------------------------------ 폐루프
 class HeatedCore(Component):
-    """시험 전용: 노심 유체에 지정 열률 (Role 3 고체·결합 대신)."""
+    """시험 전용: 노심 유체에 지정 열전달률 (Role 3 고체·결합 대신)."""
 
     def __init__(self, fluid, q_of_t):
         self.fluid, self.q_of_t = fluid, q_of_t
@@ -196,7 +196,7 @@ class HeatedCore(Component):
 
 
 def build_loop(*, steady, core_power=lambda t: 1.0):
-    UA = 1.7e6                                               # [시험 가정] SG-0 모양 열침원 UA [W/K]
+    UA = 1.7e6                                               # [시험 가정] SG-0 모양 heat sink UA [W/K]
 
     def sink(t, y, context, pipe):
         p_sys = float(context.get(y, "p_sys"))
@@ -266,7 +266,7 @@ def test_closed_loop_has_single_p_sys_and_is_square(loop_steady):
 
 def test_closed_loop_steady_state_energy_and_pressure(loop_steady):
     system, inventory, parts, y, ydot = loop_steady
-    # Newton 목표는 초기 잔차에 상대적이다 (rtol 1e-9 × 초기 노름). 척도 잔차 1e-6 이하면 수렴으로 본다.
+    # Newton 목표는 초기 residual에 상대적이다 (rtol 1e-9 × 초기 노름). 척도 residual 1e-6 이하면 수렴으로 본다.
     assert np.linalg.norm(system.residual(0.0, y, ydot) / system.residual_scales(), ord=np.inf) < 1e-6
     out = system.outputs(0.0, y)
     reg = system.registry
@@ -278,7 +278,7 @@ def test_closed_loop_steady_state_energy_and_pressure(loop_steady):
     # 순환기 승압 = 루프 비가역 손실 (+ 정수압 합 ≈ 0). 손실계수 미보정이라 PSID 91 kPa보다 작다.
     dp = out["main_circulator.pressure_rise"]
     assert 1.5e4 < dp < 9.1e4
-    # 노심 입구는 순환기 출구 엔탈피 (승온 약 3.8 K)
+    # 노심 입구는 순환기 출구 enthalpy (승온 약 3.8 K)
     T_core_in = float(HE.temperature(P0, reg.get(y, parts["fluid"].ports()["helium_inlet"].h_instream)))
     T_sink_out = out["sg_standin.T_he"][-1]
     assert T_core_in - T_sink_out == pytest.approx(3.1e6 / (M * HE.cp_const), rel=1e-3)

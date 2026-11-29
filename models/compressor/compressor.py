@@ -9,9 +9,9 @@
                        ``performance``(CompressorPerformance)와 ``speed_schedule``(t → rad/s)을 반드시 준다.
                        유량은 루프 운동량으로 정해진다 (신호로 유량을 강제하지 않음).
     "coastdown_inertia" 회전자 관성 ODE (mode_coastdown = inertia_ode). 관성 I_circ_rotor가 미확보라 아직 지원하지 않는다.
-잔차
+residual
     질량 ṁ_in + ṁ_out = 0, 운동량 p_out − p_in − ΔP_comp = 0,
-    토출 유출 엔탈피 h_out,outlet − (h_instream,inlet + w Δh) = 0, 흡입 유출 엔탈피 h_out,inlet − (h_instream,outlet + (1 − w) Δh) = 0
+    토출 유출 enthalpy h_out,outlet − (h_instream,inlet + w Δh) = 0, 흡입 유출 enthalpy h_out,inlet − (h_instream,outlet + (1 − w) Δh) = 0
     (w: 유동 방향 가중), prescribed_flow면 유량식 1개 추가.
 헬륨 가열 [가정]
     Q = Q_rated (|ṁ|_sm / ṁ_rated)³ (상사법칙, 같은 밀도), Δh = Q / |ṁ|_sm = Q_rated |ṁ|_sm² / ṁ_rated³.
@@ -95,7 +95,7 @@ class Compressor(Component):
                                       self._pk(port, "h_instream"), medium="helium")
                 for port in ("helium_inlet", "helium_outlet")}
 
-    # -------------------------------------------------------------- 잔차
+    # -------------------------------------------------------------- residual
     def heat_to_helium(self, m_dot):
         """Q = Q_rated (|ṁ|_sm/ṁ_rated)³ [W] 와 Δh = Q/|ṁ|_sm [J/kg]."""
         m_abs = float(pl.smooth_abs(m_dot, self.m_eps))

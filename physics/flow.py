@@ -1,10 +1,10 @@
 """1D 헬륨 유한체적(FVM) 보존 커널 (Role 2).
 
-팀 보고서 [2] 「헬륨 유동 및 열전달」 파트 B §3(엇갈림 격자·상류차분·DASSL 잔차)와 변수표·방정식표의
-저마하수 계약(docs/interface_spec.md §4)을 구현한다. Registry·Component를 모르는 순수 함수다.
+팀 보고서 [2] 「헬륨 유동 및 열전달」 파트 B §3(엇갈림 격자·상류차분·DASSL residual)와 변수표·방정식표의
+저마하수 규칙(docs/interface_spec.md §4)을 구현한다. Registry·Component를 모르는 순수 함수다.
 
 격자와 부호
-    셀 i = 0..N−1: 엔탈피 h_i, 체적 V_i 등 셀량은 shape (N,)
+    셀 i = 0..N−1: cell enthalpy (h_i), 체적 V_i 등 셀량은 shape (N,)
     면 j = 0..N  : 면 i+½의 질량유량 ṁ_j는 shape (N+1,). 기하학적 축 방향(정격 유동 방향)이 양수.
                     면 0은 장치 입구, 면 N은 장치 출구다.
     포트 부호     : Component 포트 유량은 "장치로 들어오면 양수"다. 입구 포트 = +ṁ_0, 출구 포트 = −ṁ_N
@@ -12,12 +12,12 @@
 저마하수 근사
     밀도·물성은 전역 p_sys와 셀 h_i로 평가한다 (ρ = ρ(p_sys, h)). 국부 압력 p_i는 운동량식에만 쓴다.
 
-잔차 (보고서 B §3.2)
+residual (보고서 B §3.2)
     질량   R_mass,i   = V_i (ρ_p,i ṗ_sys + ρ_h,i ḣ_i) − (ṁ_{i−½} − ṁ_{i+½})                      [kg/s]
     에너지 R_energy,i = ρ_i V_i ḣ_i − V_i ṗ_sys + ṁ_{i+½}(h*_{i+½} − h_i) − ṁ_{i−½}(h*_{i−½} − h_i) − Q_i   [W]
     운동량 R_mom,j    = δ_inert (l/A)_j dṁ_j/dt + (p_{i+1} − p_i) + ΔP_acc + ΔP_fric + ΔP_form + ΔP_grav − ΔP_comp  [Pa]
-    R_energy + h_i R_mass 는 보존형 d(ρVh)/dt − Vṗ + Σ(면 엔탈피 플럭스) − Q 와 항등이다 (T_ref 무관).
-면 엔탈피 (C∞ 상류차분)
+    R_energy + h_i R_mass 는 보존형 d(ρVh)/dt − Vṗ + Σ(면 enthalpy 플럭스) − Q 와 항등이다 (T_ref 무관).
+면 enthalpy (C∞ 상류차분)
     h*_j = w h_left + (1 − w) h_right,  w = ½[1 + tanh(ṁ_j/ṁ_ε)],  ṁ_ε = eps_mdot_rel × ṁ_nom,path
 운동량 관성
     δ_inert = 0 (기본, 변수표 delta_inert = false): ṁ_j는 대수(algebraic) 상태, Index-1 DAE.
@@ -46,9 +46,9 @@ def smooth_upwind(m_dot, val_left, val_right, m_eps):
 
 
 def face_enthalpies(m_faces, h_cells, h_inlet_boundary, h_outlet_boundary, m_eps):
-    """면 엔탈피 h*_j, shape (N+1,).
+    """면 enthalpy h*_j, shape (N+1,).
 
-    면 0의 왼쪽은 입구 경계(상류 포트 stream) 엔탈피, 면 N의 오른쪽은 출구 경계(역류 시 들어오는 stream) 엔탈피다.
+    면 0의 왼쪽은 입구 경계(상류 포트 stream) enthalpy, 면 N의 오른쪽은 출구 경계(역류 시 들어오는 stream) enthalpy다.
     """
     m_faces, h_cells = _f(m_faces), _f(h_cells)
     _check_shapes(m_faces, h_cells)
@@ -77,7 +77,7 @@ def face_flow_state_kind(delta_inert):
     return "differential" if delta_inert else "algebraic"
 
 
-# ----------------------------------------------------------------- 셀 잔차
+# ----------------------------------------------------------------- 셀 residual
 def mass_residual(V, drho_dp, drho_dh, p_sys_dot, h_dot, m_in, m_out):
     """R_mass = V (ρ_p ṗ_sys + ρ_h ḣ) − (ṁ_in − ṁ_out) [kg/s]. ṁ_in/out은 축 방향 면 유량(부호 있음)."""
     return _out(_f(V) * (_f(drho_dp) * _f(p_sys_dot) + _f(drho_dh) * _f(h_dot)) - (_f(m_in) - _f(m_out)))
@@ -92,7 +92,7 @@ def energy_residual(rho, V, h, h_dot, p_sys_dot, m_in, h_in_star, m_out, h_out_s
 
 def cell_residuals(*, V, rho, drho_dp, drho_dh, h, h_dot, p_sys_dot, q_wall,
                    m_faces, h_inlet_boundary, h_outlet_boundary, m_eps):
-    """한 유로(N셀)의 질량·에너지 잔차를 한 번에 계산한다.
+    """한 유로(N셀)의 질량·에너지 residual을 한 번에 계산한다.
 
     셀 인자 shape (N,) (스칼라는 broadcast), m_faces shape (N+1,).
     반환: dict(R_mass (N,), R_energy (N,), h_face (N+1,))
@@ -111,12 +111,12 @@ def cell_residuals(*, V, rho, drho_dp, drho_dh, h, h_dot, p_sys_dot, q_wall,
 
 
 def energy_flux_balance(m_faces, h_face):
-    """셀별 순 엔탈피 유출 Σ(ṁ h*)_out − (ṁ h*)_in [W], shape (N,). 보존 검산용."""
+    """셀별 순 enthalpy 유출 Σ(ṁ h*)_out − (ṁ h*)_in [W], shape (N,). 보존 검산용."""
     flux = _f(m_faces) * _f(h_face)
     return flux[1:] - flux[:-1]
 
 
-# ----------------------------------------------------------------- 면 잔차
+# ----------------------------------------------------------------- 면 residual
 def momentum_residual(p_left, p_right, dp_acc=0.0, dp_fric=0.0, dp_form=0.0, dp_grav=0.0, dp_comp=0.0,
                       *, include_inertia=False, l_over_A=0.0, m_dot_dot=0.0):
     """R_mom = δ (l/A) dṁ/dt + (p_right − p_left) + ΔP_acc + ΔP_fric + ΔP_form + ΔP_grav − ΔP_comp [Pa].

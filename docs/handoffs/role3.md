@@ -17,7 +17,7 @@
 
 ## 공통 열전달 커널
 
-`physics.heat_transfer`의 고정 서명(`base.py`)을 그대로 쓴다. 열률은 a → b 방향이 양수 [W], 온도는 절대 K, 입력은 NumPy broadcasting.
+`physics.heat_transfer`의 고정 서명(`base.py`)을 그대로 쓴다. 열전달률은 a → b 방향이 양수 [W], 온도는 절대 K, 입력은 NumPy broadcasting.
 
 | 함수 | 식 |
 | --- | --- |

@@ -1,4 +1,4 @@
-"""Role 5 builder 단독 시험: 입력 검사·가정 파일·연결부 표 조립·p_sys 소유·정상 폐합·포트 연결·출력 평탄화.
+"""Role 5 builder 단독 시험: 입력 검사·가정 파일·연결부 표 조립·p_sys 소유·정상 조건 설정·포트 연결·출력 평탄화.
 
 풀이는 하지 않는다 (조립만, 각 0.1 s 안팎). 실제 정상해는 test_s0_core_benchmark.py / test_s0_system_loop.py.
 """
@@ -122,13 +122,13 @@ def test_p_sys_single_owner_and_steady_closure(loop_inputs):
     assert spec.kind == "differential" and spec.owner == "primary_loop"
     assert steady.p_sys_owner == "lower_plenum" and steady.replaced_residual_id == "lower_plenum.mass"
     assert "lower_plenum.steady_pressure_closure" in ids and "lower_plenum.mass" not in ids
-    assert "lower_plenum.pressure_reference" in ids                     # 국부 기준식은 정상 폐합과 별개
+    assert "lower_plenum.pressure_reference" in ids                     # 국부 기준식은 정상 조건 설정과 별개
     with pytest.raises(ValueError, match="U_sg"):
         build_system(loop_inputs, mode="transient")
     transient = build_system(loop_inputs, mode="transient", U_sg=470.0)
     t_ids = transient.system.residual_ids()
     assert "lower_plenum.mass" in t_ids and not any(i.endswith("steady_pressure_closure") for i in t_ids)
-    # 과도 계 = 정상 계 − SG-0 U 보정 미지수
+    # 과도 시스템 = 정상 시스템 − SG-0 U 보정 미지수
     assert set(steady.system.registry.names) - set(transient.system.registry.names) == {"sg.secondary.U_overall"}
     # 시나리오가 교체 ID를 다르게 적으면 실패
     cond = copy.deepcopy(loop_inputs.condition)

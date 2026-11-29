@@ -6,7 +6,7 @@ MHTGR-350의 정상상태와 가압 냉각재 유량 상실(P-LOFC/PCC)을
 
 **현재 S0 정격 정상상태를 실제 Role 1–4 초기 모델로 조립해 풀 수 있다.**
 - **노심 단독:** OECD/NEA 벤치마크 조건(`core_benchmark`)
-- **1차계통 폐루프:** 순환기·덕트·SG-0 열침원 포함(`system_loop`)
+- **1차계통 폐루프:** 순환기·덕트·SG-0 heat sink 포함(`system_loop`)
 
 사고 과도(LOFC)는 아직 실행할 수 없다. 시나리오 처리, 점동특성·붕괴열, 순환기 감속 모델이 없다.
 기능별 범위와 시험 증거는 [구현 현황](docs/implementation-status.md)에 있다.
@@ -49,7 +49,7 @@ config(`geometry.yaml`, `operation.yaml`, `scenarios/steady_state.yaml`)만 읽�
 ([`system/builder.py`](system/builder.py)). 실행 순서는 다음과 같다 ([`system/simulation.py`](system/simulation.py)).
 
 1. 정상해를 구한다.
-2. 그 해를 과도 잔차식에 다시 넣어 확인한다.
+2. 그 해를 과도 residual 식에 다시 넣어 확인한다.
 3. 일치 초기화 후 외란 없이 10 s 적분해 정상이 유지되는지 본다.
 4. 전역 질량·에너지 수지를 진단한다.
 5. 결과 파일을 쓴다.
@@ -59,7 +59,7 @@ config(`geometry.yaml`, `operation.yaml`, `scenarios/steady_state.yaml`)만 읽�
 | 결과 파일 (`output/results/`) | 내용 |
 | --- | --- |
 | `steady_state_<조건>_states.csv` | `time_s`와 모든 상태 변수 (변수표 이름, 배열은 `이름[i]`) |
-| `steady_state_<조건>_outputs.csv` | 장치별 출력 (온도·압력·열률 등) |
+| `steady_state_<조건>_outputs.csv` | 장치별 출력 (온도·압력·열전달률 등) |
 | `steady_state_<조건>_meta.json` | 단위, 입력 파일·해시, 가정·보정값, 코드 버전, 솔버 통계, 보존 진단, 참고값 비교·판정 |
 
 | 옵션 | 뜻 |
@@ -96,7 +96,7 @@ python scripts/compare_variable_registry.py
 
 | 폴더 | 시험 대상 |
 | --- | --- |
-| `tests/contracts` | 공통 계약: 합성 DAE의 잔차·Jacobian·DASSL, 포트 검증, 희소 Jacobian, 저마하수 폐루프, 변수표 동기화 |
+| `tests/contracts` | 공통 규칙: 합성 DAE의 residual·Jacobian·DASSL, 포트 검증, 희소 Jacobian, 저마하수 폐루프, 변수표 동기화 |
 | `tests/inputs` | Role 1 입력 일관성 |
 | `tests/physics` | 물성·FVM 커널·압력손실·열전달 |
 | `tests/components` | 장치 단독: 노심 유체·고체, 플레넘·배관·순환기, RPV·RCCS-0, SG-0 |
@@ -106,12 +106,12 @@ python scripts/compare_variable_registry.py
 
 | 부분 | 상태 | 사용 범위 |
 | --- | --- | --- |
-| 상태·포트·전역 DAE 계약 | 구현 | `StateRegistry`, `Component`, `SystemAssembly`, `StreamJunction`, `ThermalSurfacePort`, `ThermalLink` |
+| 상태·포트·전역 DAE 규칙 | 구현 | `StateRegistry`, `Component`, `SystemAssembly`, `StreamJunction`, `ThermalSurfacePort`, `ThermalLink` |
 | 시간적분 | 구현 | DASSL, 일치 초기화, 정상상태 풀이, 희소 Jacobian |
 | 헬륨 물성·열전달 (Role 2·3) | 초기 모델 | R1 헬륨 물성, 1D FVM·압력손실, McEligot 대류, 전도·복사, R1 고체 물성(Ex. 2b) |
 | 노심 (Role 2·3) | 초기 모델 | 병렬 3유로 유체(평균·고온·우회), 단위격자 고체, 지정 출력(균일 [가정]) |
 | 플레넘·배관·순환기 (Role 2) | 초기 모델 | 0D 플레넘, 1D 배관, 유량 지정 순환기. MLSV 밸브·순환기 감속 없음 |
-| RPV·RCCS·SG (Role 4) | 초기 모델 | RPV 측벽, RCCS-0 고정 온도 경계, SG-0 일정 온도 물 열침원. SG-1/2, RCCS-1, 헤드 열구조체 없음 |
+| RPV·RCCS·SG (Role 4) | 초기 모델 | RPV 측벽, RCCS-0 고정 온도 경계, SG-0 일정 온도 물 heat sink. SG-1/2, RCCS-1, 헤드 열구조체 없음 |
 | builder·실행기·K 보정 (Role 5) | 구현 | config → 계통 조립, 정상해·검증·유지 적분·출력, PSID 설계손실 K 보정 |
 | HTGR 정상상태 (S0) | 실행 가능 | `core_benchmark`, `system_loop` |
 | 사고 과도 (LOFC) | 실행 불가 | 시나리오 처리, 점동특성·붕괴열, 순환기 성능곡선·관성(M09) 필요 |
@@ -146,22 +146,22 @@ y_equilibrium, ydot_equilibrium = solve_steady_state(
 )
 ```
 
-`differential_mask`를 주면 미분변수의 초깃값을 유지하면서 잔차식을 만족하는 대수변수와 미분변수의 초기 변화율을 구한다. 잔차식이 대수변수의 시간미분에 의존하지 않을 때 사용할 수 있다. 일치하는 초기조건을 알고 있다면 마스크를 생략하고 `y0`와 `ydot0`를 함께 전달한다. `solve_steady_state`는 모든 변화율을 0으로 두고 평형 상태를 구한다.
+`differential_mask`를 주면 미분변수의 초깃값을 유지하면서 residual 식을 만족하는 대수변수와 미분변수의 초기 변화율을 구한다. residual 식이 대수변수의 시간미분에 의존하지 않을 때 사용할 수 있다. 일치하는 초기조건을 알고 있다면 마스크를 생략하고 `y0`와 `ydot0`를 함께 전달한다. `solve_steady_state`는 모든 변화율을 0으로 두고 평형 상태를 구한다.
 
 `result.t`, `result.y`, `result.ydot`에는 초기점을 포함한 시각, 상태, 변화율이 담긴다. `result.orders[i]`, `result.error_norms[i]`, `result.newton_iterations[i]`는 `t[i]`에서 `t[i+1]`까지 수용된 스텝의 정보다. `preflight=system.validate_for_solve`는 일치 초기화 뒤 첫 스텝의 결합 Jacobian 정칙성을 확인한다. 해석적 야코비안을 사용할 때는 `∂F/∂y + cj·∂F/∂ydot`를 반환하는 `jacobian(t, y, ydot, cj)`를 `solve`에 전달한다. 기본값은 밀집 유한차분이며, `jacobian_sparsity`에 `∂F/∂y`와 `∂F/∂ydot`의 가능한 비영 성분을 모두 포함한 패턴을 주면 묶음 유한차분과 SciPy 희소 선형 풀이를 사용한다. 패턴을 누락하면 Jacobian이 잘못 계산되므로 모델의 결합 구조에서 검증해야 한다.
 
 ## 모델 개발과 문서
 
-담당 모델은 [공통 계약 v3](docs/interface_spec.md)에 따라 독립
+담당 모델은 [공통 규칙 v3](docs/interface_spec.md)에 따라 독립
 미지수만 Registry에 등록하고, 같은 trial의 상태에서 계산한 1차원
-잔차와 고정된 잔차 ID·scale을 제공한다. Core와 HeatExchanger의 실제
+residual과 고정된 residual ID·scale을 제공한다. Core와 HeatExchanger의 실제
 하위 모델·coupling 구현은 생성자에 명시적으로 주입한다. 접속 포트는
 모든 구성요소를 등록한 뒤 검증한다. 각 장치의 실제 입력·방정식이
 없으면 명시적 예외가 발생한다.
 
 | 문서 | 내용 |
 | --- | --- |
-| [인터페이스 계약 v3](docs/interface_spec.md) | 상태·별칭, 포트 부호, provider API, Core 열률 매핑, 폐루프 자유도 |
+| [인터페이스 규칙 v3](docs/interface_spec.md) | 상태·별칭, 포트 부호, provider API, Core 열전달률 매핑, 폐루프 자유도 |
 | [설정 스키마](docs/config_schema.md) | YAML 키, 단위·shape, 조건별 필수 입력과 `null`의 의미 |
 | [아키텍처](docs/architecture.md) | `physics/`·`models/`·`interfaces/`·`system/`·`solvers/`의 책임 |
 | [구현 현황](docs/implementation-status.md) | 실행 가능한 범위와 테스트 증거 |
@@ -172,7 +172,7 @@ y_equilibrium, ydot_equilibrium = solve_steady_state(
 | [물리 가정](docs/assumptions.md) | 문헌 기준값의 차이와 아직 정하지 않은 모델 선택 |
 | [담당자별 지시서](docs/instructions/) | Role 1~5의 독립 개발 범위와 현재 코드 API |
 
-master 변수표는 기존 361개 항목, 공통 계약 후보 11개,
+master 변수표는 기존 361개 항목, 공통 규칙 후보 11개,
 기준설계 데이터표[1] 대조 신규 88개를 합친 **460개**이며 [Excel 변수표](docs/HTGR_전체시스템_통합변수표_SG_RCCS_보완반영.xlsx)와
 12개 대응 필드의 의미상 불일치를 0개로 맞췄다. CSV가 코드 개발용
 단일 기준이고 Role 5가 patch를 검토해 Excel을 동기화한다. 기존 62셀
@@ -188,8 +188,18 @@ master 변수표는 기존 361개 항목, 공통 계약 후보 11개,
 - **헬륨 측:** 최소 자유유로면적·수력직경을 Table 5.3-8 치수로 계산했다.
 
 아래 보완본[4] Rev.1(439관) 값은 판본 비교용이다.
-SG는 [SG-0 일정 온도 물 열침원](models/heat_exchanger/), RPV 측벽은 [압력용기](models/vessel/) 모델로 들어가 있다.
+SG는 [SG-0 일정 온도 물 heat sink](models/heat_exchanger/), RPV 측벽은 [압력용기](models/vessel/) 모델로 들어가 있다.
 
 원 설계서 DOE-HTGR-86-129 Rev.1/HFD-42102 Rev.2에 따른 SG 기준은 연속 전열관 439개, 외경 22.225 mm, 벽두께 3.302 mm, 외면 기준 총 전열면적 약 4026.539 m²다. 관벽 모델은 He 쪽과 물·증기 쪽 반벽의 전도와 축열을 다룬다. He 관군 마찰차압 9.651 kPa와 SG 전체 양단 차압 25.5 kPa는 측정 경계가 다르다. SG-2의 관내 비등·2상 차압 상관식은 보완본의 예비 기준이며 실제 고압 나선관 검증이 필요하다.
 
 RCCS 상승관은 227개이고 각 관의 내형은 40.48 × 240.48 mm다. 보완본의 총 내부 유로면적 2.20976 m²와 수력직경 0.06930 m를 기록했다. 전체 자연순환 유량 계산에는 상승관 외에도 하강통로, 루버, 플레넘, 배기부의 손실과 외기 경계가 필요하다. 설계값·기하 계산값·기존 검산값의 차이와 미정 항목은 [물리 가정](docs/assumptions.md)에 기록했다.
+
+## 코드와 노드 설명서 스냅샷
+
+- [코드 구조 및 실행 흐름 설명서](outputs/code_guide/HTGR_코드_구조_및_실행흐름_설명서.docx)
+- [노드 통합 점검표](outputs/model_review/HTGR_모델_노드_통합점검.docx)
+- [용어와 문장 표기 기준](docs/terminology.md)
+
+두 Word 문서는 2026-11-28 기준의 별도 수정 작업 사본을 설명하며, 2026-11-29에 용어를 정리한 스냅샷이다. 별도 작업 사본의 계산 로직 변경과 이 문서 배포는 구분한다. 문서에서 설명하는 구현과 현재 체크아웃의 차이는 [소스 해시와 정의 목록](outputs/code_guide/code_guide_manifest.json)으로 식별한다. 문서의 내용을 현재 브랜치에 구현된 기능으로 간주하지 않는다.
+
+`python -B scripts/check_terminology.py`는 소스와 Word·Excel의 알려진 표기 오류를 검사한다.

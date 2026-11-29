@@ -74,7 +74,7 @@ class DASSL:
 
         differential_mask가 있으면 미분 상태를 고정하고 대수 상태와 미분 상태의
         초기 변화율을 구한다. 이때 ydot0는 초기 추정값이다. 마스크 없이 y0와
-        ydot0를 함께 주면 두 값이 잔차식을 만족하는지 검사한다. 마스크와 ydot0를
+        ydot0를 함께 주면 두 값이 residual 식을 만족하는지 검사한다. 마스크와 ydot0를
         모두 생략하면 모든 초기 상태를 고정하고 변화율만 구한다.
 
         jacobian(t, y, ydot, cj)는 보정 방정식의 야코비안 ∂F/∂y + cj·∂F/∂ydot를 반환해야 한다.

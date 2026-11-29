@@ -1,7 +1,7 @@
 """Port 심볼만 정의. 값은 항상 StateRegistry와 전역 y에서 읽는다.
 
 유량은 각 Component에 들어가는 방향이 양(+)이다. 압력 p는 절대압력[Pa],
-엔탈피 h는 비엔탈피[J/kg]. FluidPort는 기존 두 포트 연결용이며,
+enthalpy h는 cell enthalpy [J/kg][J/kg]. FluidPort는 기존 두 포트 연결용이며,
 FluidStreamPort는 유동 역전과 다분기 혼합용이다.
 """
 from dataclasses import dataclass

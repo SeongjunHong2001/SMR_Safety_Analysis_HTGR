@@ -29,7 +29,7 @@ def test_smooth_upwind_limits():
 
 
 def test_heated_channel_steady_state_conserves_mass_and_energy():
-    # ① N셀 가열 채널, 정상 (ẏ = 0): 셀 엔탈피가 열수지대로면 질량·에너지 잔차가 0
+    # ① N셀 가열 채널, 정상 (ẏ = 0): cell enthalpy (h)가 열수지대로면 질량·에너지 residual이 0
     N, m, Q_total = 17, 137.7, 3.5e8 * 0.98
     q = np.full(N, Q_total / N)
     h_in = HE.enthalpy(P_SYS, 532.15)
@@ -57,7 +57,7 @@ def test_closed_rigid_volume_pressure_rise_is_gamma_minus_one():
     V, Q, T = 20.0, 1.0e6, 900.0
     st = _channel_state(np.array([T]))
     rho, rp, rh, h = st["rho"][0], st["drho_dp"][0], st["drho_dh"][0], st["h"][0]
-    # 미지수 (ḣ, ṗ): 에너지 ρVḣ − Vṗ = Q, 질량 V(ρ_p ṗ + ρ_h ḣ) = 0 → 잔차 함수로 선형계 구성
+    # 미지수 (ḣ, ṗ): 에너지 ρVḣ − Vṗ = Q, 질량 V(ρ_p ṗ + ρ_h ḣ) = 0 → residual 함수로 선형계 구성
     def res(x):
         h_dot, p_dot = x
         r_m = flow.mass_residual(V, rp, rh, p_dot, h_dot, 0.0, 0.0)
@@ -72,7 +72,7 @@ def test_closed_rigid_volume_pressure_rise_is_gamma_minus_one():
 
 
 def test_enthalpy_form_equals_conservative_form():
-    # R_energy + h R_mass = d(ρVh)/dt − Vṗ + Σ면 엔탈피 플럭스 − Q (T_ref 무관, 보고서 B §3.2)
+    # R_energy + h R_mass = d(ρVh)/dt − Vṗ + Σ면 enthalpy 플럭스 − Q (T_ref 무관, 보고서 B §3.2)
     rng = np.random.default_rng(0)
     N = 6
     T = np.linspace(600.0, 900.0, N)
@@ -105,7 +105,7 @@ def test_reverse_flow_takes_downstream_boundary_enthalpy():
 
 
 def test_flow_reversal_is_continuous():
-    # ③ ṁ이 0을 지나도 에너지 잔차가 연속 (C∞ 상류차분)
+    # ③ ṁ이 0을 지나도 에너지 residual이 연속 (C∞ 상류차분)
     N = 4
     st = _channel_state(np.linspace(700.0, 900.0, N))
     m_eps = 1e-4

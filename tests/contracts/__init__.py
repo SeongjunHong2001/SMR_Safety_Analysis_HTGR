@@ -1,1 +1,1 @@
-"""Shared API and DAE contract checks."""
+"""Shared API and DAE interface rule checks."""

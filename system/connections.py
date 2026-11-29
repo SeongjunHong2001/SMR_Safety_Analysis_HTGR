@@ -1,4 +1,4 @@
-"""유체·열 포트 접속식. 연결식은 전역 Residual에 포함된다."""
+"""유체·열 포트 접속식. 연결식은 전역 residual에 포함된다."""
 from dataclasses import dataclass
 import numpy as np
 from interfaces.ports import FluidPort, FluidStreamPort, ThermalPort, ThermalSurfacePort
@@ -104,7 +104,7 @@ class StreamJunction:
                         + [self.enthalpy_scale] * n)
 
 def ideal_fluid_two_port_residual(y, registry, a: FluidPort, b: FluidPort):
-    """손실 없는 두 포트: 압력 동일, 유량합 0, 엔탈피 동일.
+    """손실 없는 두 포트: 압력 동일, 유량합 0, enthalpy 동일.
 
     *정확히 두 포트*가 연결되는 경우의 초기 예시. 실제 펌프/배관의
     압력손실은 Component 방정식으로 계산할 것.
@@ -126,8 +126,8 @@ def ideal_fluid_stream_junction_residual(
     """무손실 다분기 접속의 압력·질량·유입 stream 조건을 반환한다.
 
     포트 유량은 구성요소 유입이 양수다. 따라서 음수 유량인 포트가
-    분기점에 유체를 공급한다. 각 포트의 유입 엔탈피는 자기 포트를
-    제외한 공급 포트들의 출구 엔탈피를 유량으로 가중한 값이다.
+    분기점에 유체를 공급한다. 각 포트의 유입 enthalpy는 자기 포트를
+    제외한 공급 포트들의 출구 enthalpy를 유량으로 가중한 값이다.
     epsilon은 정체·역류 시 혼합식을 매끄럽게 하는 kg/s 척도다.
     """
     ports = validate_stream_junction(ports, registry)

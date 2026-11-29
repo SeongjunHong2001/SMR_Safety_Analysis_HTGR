@@ -1,6 +1,6 @@
 """Role 3 노심 고체 모델.
 
-``CoreSolid``는 상위 ``Core``의 계약(Protocol)이고 ``UnitCellCoreSolid``가 실제 구현이다.
+``CoreSolid``는 상위 ``Core``의 인터페이스(Protocol)이고 ``UnitCellCoreSolid``가 실제 구현이다.
 
 구조 (팀 보고서 [3] 항목 1·2, R1 §I.5·AIV, geometry.yaml heat_structures HS-01~HS-06·HS-08)
     가열 기둥 유로마다(기본 average 65기둥, hot 1기둥) 축방향 17셀:
@@ -17,7 +17,7 @@
     블록 노드는 web 가운데에 둔다: 컴팩트–블록 G_fb = N_c Δz / (R_c + R_gap + R_web/2),
     블록–냉각공 벽 G_bw = N_c Δz / (R_web/2) (결합 모델이 대류와 직렬로 쓴다).
 에너지식 (노드마다, W)
-    ρ c_p(T) V dT/dt − heat_rate − Σ 전도 유입 − (배럴) 외부 링크 열률 = 0
+    ρ c_p(T) V dT/dt − heat_rate − Σ 전도 유입 − (배럴) 외부 링크 열전달률 = 0
     heat_rate는 Core가 넘기는 power − Q_from_solid (고체 격자 순서 ``grid_order``).
 물성: ``physics.heat_transfer.solid_properties.R1SolidProperties`` (Ex. 2b 고정 열전도도), 간극 헬륨은 Role 2 물성.
 """
@@ -339,7 +339,7 @@ class UnitCellCoreSolid(Component):
         return C
 
     def external_rate(self, context):
-        """배럴 외면 링크 열률 (grid_size,) [W, 고체로 들어오면 양수]."""
+        """배럴 외면 링크 열전달률 (grid_size,) [W, 고체로 들어오면 양수]."""
         q = np.zeros(self.grid_size)
         if self.outer_link is None:
             return q
@@ -353,7 +353,7 @@ class UnitCellCoreSolid(Component):
         q[self.slices[("core_barrel",)]] = rate
         return q
 
-    # ------------------------------------------------------------ 잔차
+    # ------------------------------------------------------------ residual
     def residual(self, t, y, ydot, context, *, heat_rate):
         heat_rate = np.asarray(heat_rate, dtype=float)
         if heat_rate.shape != (self.grid_size,):

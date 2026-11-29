@@ -1,4 +1,4 @@
-"""대류 열률과 Nusselt → 열전달계수 변환 (Role 3).
+"""대류 열전달률과 Nusselt → 열전달계수 변환 (Role 3).
 
 Q_ab = h_conv A (T_a − T_b)   [W], a → b 방향이 양수.
 h_conv = Nu k / D_h           [W/(m²·K)]

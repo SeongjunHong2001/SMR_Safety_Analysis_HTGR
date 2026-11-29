@@ -9,7 +9,7 @@
 #   1) reactor / primary / compressor 의 initial_* 키 (기존 스키마):
 #      S0 정상상태 초기화에 쓰는 초기값. 값의 위치를 옆 키에 적는다.
 #   2) initial_distribution: 보고서 §4.4 노드별 압력·온도 (정상상태 초기 추정값).
-#   3) boundaries: 여러 시나리오에 공통인 경계값 (SG 2차측, SG-0 열침원, RCCS-0).
+#   3) boundaries: 여러 시나리오에 공통인 경계값 (SG 2차측, SG-0 heat sink, RCCS-0).
 #   4) helium_inventory: 재고량 참고값과 정상 초기화 제약 선택.
 #   5) reference: 출처별 정격·검산값. 초기값으로 직접 쓰지 않는다.
 #      벤치마크(R1)와 원설계(R19)는 측정 경계·설계 개정이 달라 섞지 않는다.
@@ -131,7 +131,7 @@ boundaries:
     main_steam_pressure_Pa: 17300000     # 17.3 MPa
     # 2차측 압력강하 3344 kPa는 geometry.yaml pressure_loss_calibration
 
-  # SG-0 열침원 — [제안] 2026-11-26
+  # SG-0 heat sink — [제안] 2026-11-26
   #   1차계통 해석 코드이므로 SG 2차측은 일정량·일정 온도의 액체 물로 두고, He에서 물로
   #   열이 빠져나가는 것만 모사한다. 2차측 유동·비등 등 상변화는 모사하지 않는다.
   #   He 측 셀 i의 제거열: Q_i = U · A_i · (T_He,i − T_water)

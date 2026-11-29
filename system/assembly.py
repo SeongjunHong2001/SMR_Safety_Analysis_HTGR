@@ -1,4 +1,4 @@
-"""물리모델 순회는 Residual 평가 순서일 뿐 시간전진 순서가 아님."""
+"""물리모델 순회는 residual 평가 순서일 뿐 시간전진 순서가 아님."""
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial

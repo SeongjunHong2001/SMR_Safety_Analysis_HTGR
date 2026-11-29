@@ -1,10 +1,10 @@
 # Role 5 공통 골격 인수인계
 
-계약 버전은 [v3](../interface_spec.md)이다. `d035aaed`는 최초 작성 기준이며,
-계약 구현 commit은 `f214c8b`, `main` 병합 commit은 `52016a8`이다.
+규칙 버전은 [v3](../interface_spec.md)이다. `d035aaed`는 최초 작성 기준이며,
+규칙 구현 commit은 `f214c8b`, `main` 병합 commit은 `52016a8`이다.
 [PR #5](https://github.com/SeongjunHong2001/SMR_Safety_Analysis_HTGR/pull/5)에 변경 범위와 시험 결과가 있다. 후속 작업은 최신 `main`에서 시작한다.
 STEP 01B는 `ThermalSurfacePort`와 Assembly의 trial별 열링크 전달을 보완했다.
-STEP 01C는 HeatExchanger 상위 DI 조립, `HeliumInventory` 합산 계약,
+STEP 01C는 HeatExchanger 상위 DI 조립, `HeliumInventory` 합산 규칙,
 372행 CSV/Excel의 전체 대응 필드 동기화, 합성 저마하수 폐루프의
 정상/과도 방정식 수·rank·DASSL 시험을 추가했다.
 
@@ -14,15 +14,15 @@ STEP 01C는 HeatExchanger 상위 DI 조립, `HeliumInventory` 합산 계약,
   residual_ids/residual_scales`, `SimulationContext`, `HeliumProperties`가
   [interfaces](../../interfaces/)의 공통 API다.
 - [SystemAssembly](../../system/assembly.py)는 대표 Component와
-  연결식을 조립해 잔차·ID·scale을 같은 순서로 반환한다.
-  `diagnose_jacobian`은 상태/잔차 척도를 적용한 결합 행렬을 보고한다.
+  연결식을 조립해 residual·ID·scale을 같은 순서로 반환한다.
+  `diagnose_jacobian`은 상태/residual 척도를 적용한 결합 행렬을 보고한다.
 - [StreamJunction](../../system/connections.py)은 압력 N−1, 유량 1,
-  stream N의 2N 잔차를 가진다. 매질·스칼라 키·별칭 중복을 검증한다.
+  stream N의 2N residual을 가진다. 매질·스칼라 키·별칭 중복을 검증한다.
 - `from models.core import Core` 및 기존 대표 장치 import가 유지된다.
   Core는 fluid/solid/power/coupling을 명시적으로 주입받고 Core만
   Assembly에 등록한다. 실제 submodel 공식은 Roles 2/3 소유다.
 - `from models.heat_exchanger import HeatExchanger`는 네 구현을 생성자에
-  명시적으로 주입하는 상위 Composite다. 하위 등록·잔차·ID·scale·포트·출력
+  명시적으로 주입하는 상위 Composite다. 하위 등록·residual·ID·scale·포트·출력
   조립은 완료됐고 SG 물리 모델과 coupling은 Role 4 소유다.
 - `interfaces.contracts.HeliumInventory`와
   `system.inventory.total_helium_inventory`는 Component별 체적·재고량을
@@ -45,28 +45,28 @@ python scripts/compare_variable_registry.py
 python main.py --demo
 ```
 
-`tests/fixtures/synthetic_models.py`는 두 온도+대수 열률의 flat과
+`tests/fixtures/synthetic_models.py`는 두 온도+대수 열전달률의 flat과
 composite DAE를 같은 변수 순서로 만든다. 같은 residual/Jacobian/
-적분 결과를 검사하고, derived 열률 모델과 온도 궤적을 비교한다.
+적분 결과를 검사하고, derived 열전달률 모델과 온도 궤적을 비교한다.
 `tests/fixtures/closed_loop.py`는 합성 정상/과도 압력 ledger에서
 rank 5/4/5와 중복 질량식의 비정방 오류를 검증한다. 테스트의 수치와
 provider는 실제 모델에 주입하면 안 된다.
 `tests/fixtures/synthetic_heat_exchanger.py`는 SG 상위의 flat/Composite
-잔차·Jacobian·DASSL·에너지 시험에만, `low_mach_loop.py`는 7미지수
+residual·Jacobian·DASSL·에너지 시험에만, `low_mach_loop.py`는 7미지수
 저마하수 폐루프의 정상/과도 rank·질량·에너지 시험에만 사용한다.
 
 ## 제한과 다음 연결
 
 실제 형상, 헬륨 EOS, 상관식 적용범위, SG/압축기/배관/플레넘/
 RCCS 모델, 사고 이력, 실험 검증 데이터가 미정이다. 기본 YAML의
-`null`을 사용 가능한 값으로 간주하지 않는다. 생산용 Core는 필수
+`null`을 사용 가능한 값으로 간주하지 않는다. 실제 해석용 Core는 필수
 하위 모델이 없으면 경로를 명시해 실패하고, 열전달 API도 실제 식이
 없으면 `NotImplementedError`를 낸다.
 
 `p_sys`의 지정 lower-plenum 단일 Differential 소유, 국부 기준식
 `p_fluid_cell[lower]-p_sys=0`, `rho(p_sys,h_he)`, 셀 질량식의
 `rho_p*p_sys_dot+rho_h*h_dot`, 정상 종속 질량식 한 개의 재고량 또는
-기준압 제약 교체는 [인터페이스 계약](../interface_spec.md)에 확정했다.
+기준압 제약 교체는 [인터페이스 규칙](../interface_spec.md)에 확정했다.
 Role 2/5는 이를 실제 셀·경계에 적용하고 독립 rank와 일치 초기조건을
 재검증해야 한다. Role 3/4는 각 열경계의
 면적·격자 매핑 및 반대 부호 전달, ID·scale·shape를 제출한다.
@@ -89,7 +89,7 @@ python main.py --scenario steady_state --condition system_loop \
 - `states.csv`: `time_s` + Registry 이름/shape 평탄화 열 (`name[i]`). 행 = 무외란 유지 적분의 수용 시각 (첫 행 = 정상해).
 - `outputs.csv`: Component `outputs()` 평탄화.
 - `meta.json`: 시나리오·조건·모드, 입력 파일과 SHA-256, 적용한 [가정] 키·값(영역 안/밖 구분), builder 모델 가정,
-  코드 버전(commit·branch·dirty), 상태 단위(SI), 출력 단위(이름에서 추정), 솔버 통계(Newton 반복·잔차·최악 잔차 ID,
+  코드 버전(commit·branch·dirty), 상태 단위(SI), 출력 단위(이름에서 추정), 솔버 통계(Newton 반복·residual·최악 residual ID,
   DASSL 수용/거절 스텝·차수·Newton 실패), 보존 진단, comparison(참고)·acceptance(판정).
 
 ### 구성
@@ -97,11 +97,11 @@ python main.py --scenario steady_state --condition system_loop \
 | 파일 | 역할 |
 | --- | --- |
 | `system/builder.py` | `load_inputs(scenario, condition, assumptions=)` → `ScenarioInputs`; `check_inputs` (미정 입력 전체 목록); `build_system(inputs, mode="steady"/"transient", U_sg=, power=)` → `BuiltSystem` (system, parts, inventory, flow_order, connections, 가정 기록); `validate_built` |
-| `system/boundaries.py` | 개방 영역 경계 `FixedSystemPressure`(ṗ + (p − p_ref)/τ = 0), `PortBoundary`(유량 또는 압력 + 유입 엔탈피) — 원형에서 이전 |
+| `system/boundaries.py` | 개방 영역 경계 `FixedSystemPressure`(ṗ + (p − p_ref)/τ = 0), `PortBoundary`(유량 또는 압력 + 유입 enthalpy) — 원형에서 이전 |
 | `system/simulation.py` | `settings_from_scenario`(시나리오 `solution` 절), `solve_steady`, `verify_steady`, `run_hold`, `summary`, `compare`, `flatten_names`, `write_outputs`, `run_scenario` |
 | `validation/conservation.py` | `helium_mass`, `helium_energy`, `solid_energy`, `boundary_rates`, `steady_energy_balance`, `transient_balance` |
 | `config/assumptions/README.md` | null 입력을 채우는 [가정] 파일 형식·규칙. 처음 쓴 provisional_s0.yaml은 #31·#32에서 모두 원문 치수로 대체해 삭제 |
-| `config/scenarios/steady_state.yaml` `solution` | Newton·희소 Jacobian·허용 잔차·무외란 유지 설정. `pressure_closure.replaced_residual_id: lower_plenum.mass` |
+| `config/scenarios/steady_state.yaml` `solution` | Newton·희소 Jacobian·허용 residual·무외란 유지 설정. `pressure_closure.replaced_residual_id: lower_plenum.mass` |
 
 ### 조립 규칙
 
@@ -117,27 +117,27 @@ python main.py --scenario steady_state --condition system_loop \
 - **p_sys:**
   - 폐루프는 `pressure_closure.location` 플레넘이 단일 소유한다. 정상 모드에서는 그 플레넘의 질량식 1개를 p_sys − p0로 바꾼다.
   - 개방 영역은 `FixedSystemPressure`를 쓴다.
-  - 조립 후 검사: 등록 1회, differential, owner `primary_loop`, 폐합 잔차 수, 과도 질량식 유지, 모든 유체 포트 연결 1회.
+  - 조립 후 검사: 등록 1회, differential, owner `primary_loop`, 조건 설정 후 residual 수, 과도 질량식 유지, 모든 유체 포트 연결 1회.
 - **열경계:** HS-06 바깥 노드(riser)에 배럴→riser, riser→RPV(He 간극), RPV→RCCS-0를 연결한다.
   영역 안 미구현 열구조체(HS-09·10·11)는 단열로 두고 메타데이터에 남긴다.
 - **[가정] 파일:** null인 키만 채운다. 원문 값을 바꾸려 하면 오류다. 적용 항목 중 영역 안 장치에 해당하는 것만 "사용"으로 기록한다.
 
 ### 정상 초기화 순서 (steady_state.yaml `solution`)
 
-1. **정상 풀이:** mode="steady" 계를 ydot = 0 Newton으로 푼다 (max 30회, 희소 FD).
+1. **정상 풀이:** mode="steady" 시스템을 ydot = 0 Newton으로 푼다 (max 30회, 희소 FD).
    - 패턴은 초기 추정값에서 y와 ẏ를 한 열에 함께 섭동해 한 번 만든다.
-2. **검증:** mode="transient" 계를 보정 U 고정으로 만들고, 정상해를 이름별로 옮겨 ydot = 0 잔차를 다시 계산한다 (≤ 1e-6).
-3. **유지 적분:** 과도 계를 일치 초기화한 뒤 DASSL로 10 s 무외란 유지 적분한다.
+2. **검증:** mode="transient" 시스템을 보정 U 고정으로 만들고, 정상해를 이름별로 옮겨 ydot = 0 residual을 다시 계산한다 (≤ 1e-6).
+3. **유지 적분:** 과도 시스템을 일치 초기화한 뒤 DASSL로 10 s 무외란 유지 적분한다.
    - 표류(상태 척도)와 전역 질량·에너지 수지를 기록한다.
    - `consistent_initialize`의 Newton 미지수는 [대수 y, 미분 ẏ] 순서라, 패턴 열을 `z_order`로 바꿔 넘긴다.
-4. **보조 풀이:** pseudo-transient fallback은 미구현이다. 정상 폐합·U 보정 계는 지수 2라 그대로 적분할 수 없다.
+4. **보조 풀이:** pseudo-transient fallback은 미구현이다. 정상 조건 설정·U 보정 시스템은 지수 2라 그대로 적분할 수 없다.
 
 ### S0 결과 (2026-11-27, 가정 입력 포함)
 
 | | core_benchmark | system_loop |
 | --- | --- | --- |
 | 미지수 | 347 | 481 / 과도 480 |
-| 정상해 (Newton, 시간) | 4회, 잔차 5.3e-11, 3 s | 4회, 잔차 1.0e-7, 6 s |
+| 정상해 (Newton, 시간) | 4회, residual 5.3e-11, 3 s | 4회, residual 1.0e-7, 6 s |
 | 무외란 10 s | 12 스텝, 표류 9e-14, 질량 2e-15, 에너지 2e-12 | 12 스텝, 표류 3.6e-8, 질량 4e-16, 에너지 7e-10 |
 | 노심 출구 / 연료 최고 | 960.5 K / 1131.7 K | 960.3 K / 1131.5 K |
 | 노심 Δp / 배럴 평균 | 23.1 kPa / 568 K | 23.3 kPa / 568 K |

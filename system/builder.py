@@ -1,4 +1,4 @@
-"""Role 5 생산용 builder: config YAML → SystemAssembly.
+"""Role 5 시스템 조립용 builder: config YAML → SystemAssembly.
 
 입력 (모두 명시적. 코드 안에 숨은 기본 수치를 두지 않는다)
     config/geometry.yaml, config/operation.yaml, config/scenarios/<scenario>.yaml 의 conditions.<condition>
@@ -21,7 +21,7 @@
                    나머지 영역 열구조체(HS-09·10·11·13)는 미구현이라 단열 [가정]으로 기록한다.
     재고량         He 체적을 가진 장치(Core는 fluid, SG는 He 측)를 한 번씩 → system.inventory.total_helium_inventory
 
-시험용 조립(tests/fixtures)과 분리된 생산 진입점이다. 실행 흐름은 system/simulation.py가 묶는다.
+시험용 조립(tests/fixtures)과 분리된 실제 해석의 진입점이다. 실행 흐름은 system/simulation.py가 묶는다.
 """
 from __future__ import annotations
 
@@ -533,7 +533,7 @@ class BuiltSystem:
     connections: tuple                           # (이름, 상류, 하류, 원래 연결부들)
     model_assumptions: tuple = ()                # builder 수준 모델 가정 (문장)
     p_sys_owner: str = ""
-    replaced_residual_id: str | None = None      # 정상 폐합에서 바뀐 질량식 ID
+    replaced_residual_id: str | None = None      # 정상 조건 설정에서 바뀐 질량식 ID
     assumptions_used: tuple = ()                 # 이 영역에 해당하는 Assumption (나머지는 영역 밖이라 미사용)
     k_form: dict = field(default_factory=dict)   # 적용한 연결부 K_form 증분
 
@@ -602,7 +602,7 @@ def _require_mode_values(cond, key, expected, sf, cpath):
 def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None) -> BuiltSystem:
     """``inputs``의 조건을 Component로 조립한다.
 
-    mode="steady"     정상 초기화용: 폐루프 기준압 폐합(질량식 1개 교체), SG-0 U 보정 미지수
+    mode="steady"     정상 초기화용: 폐루프 기준압 조건 설정(질량식 1개 교체), SG-0 U 보정 미지수
     mode="transient"  과도용: 원래 질량식, 고정 U (``U_sg``: 정상해의 보정값)
     power             총 출력 [W] 상수 또는 t → W 함수. None이면 조건의 reactor.thermal_power_W
     """
@@ -840,7 +840,7 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
 # 조립 후 검사
 # =====================================================================
 def validate_built(built: BuiltSystem, connection_objects=()):
-    """p_sys 단일 소유, 정상 폐합 ID, 미연결 유체 포트를 검사한다 (SystemAssembly 검사에 더해)."""
+    """p_sys 단일 소유, 정상 조건 설정 ID, 미연결 유체 포트를 검사한다 (SystemAssembly 검사에 더해)."""
     system = built.system
     reg = system.registry
     p_names = [n for n in reg.names if n == "p_sys"]

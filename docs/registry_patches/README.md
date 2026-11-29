@@ -17,11 +17,11 @@
 SI 단위, owner, Registry 필요 여부, 런타임 키 패턴, 코드 참조,
 출처와 사유를 쓴다. 형상·초깃값·실제 수치는 증거가 있을 때만
 master에 반영한다. `equation_patch.csv`에는 component/equation_id,
-식, 이산화, 미지수, 의존성, 잔차 수, `s_R`, 경계, 근거와 구현 상태를
-적는다. 종속된 보존식은 독립 잔차로 중복 등록하지 않는다.
+식, 이산화, 미지수, 의존성, residual 수, `s_R`, 경계, 근거와 구현 상태를
+적는다. 종속된 보존식은 독립 residual로 중복 등록하지 않는다.
 
 빈 템플릿은 같은 폴더의 `variable_patch_template.csv`,
 `equation_patch_template.csv`다. Role 5의 이번 변경 원장은
-`role5/`에 있다. 해당 파일은 이전 제출 시점의 원장이고 현재 계약은
+`role5/`에 있다. 해당 파일은 이전 제출 시점의 원장이고 현재 규칙은
 master CSV와 `docs/interface_spec.md`가 우선한다. 신규 11개 모두 값이 미정이며 실제 원자로의
 물리 결과를 뜻하지 않는다.

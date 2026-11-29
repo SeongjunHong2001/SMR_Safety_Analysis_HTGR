@@ -10,7 +10,7 @@ SG-0과 S0 system_loop는 그 위에서 커밋 전이다.
 | --- | --- | --- |
 | RPV 측벽 | `models/vessel/vessel.py` `Vessel` | 구현 (아래) |
 | 표면–유체 대류 링크 | `models/vessel/vessel.py` `SurfaceFluidConvection`, `helium_gap_conductance`, `axial_overlap_matrix` | 구현 |
-| RCCS-0 고정 온도 열침원 | `models/rccs/rccs.py` `RCCS0Sink` | 구현 |
+| RCCS-0 고정 온도 heat sink | `models/rccs/rccs.py` `RCCS0Sink` | 구현 |
 | RCCS-1 공기 순환 | `models/rccs/rccs.py` `RCCS` | 미구현 (패널·굴뚝 입력 상충, chimney_height_m null) |
 | SG-0 (HeatExchanger 자식) | `models/heat_exchanger/{helium_side,wall,secondary_side,coupling}.py` | 구현 (아래). SG-1/2(관벽 축열, 2차측 물·증기)는 미구현 |
 | 상·하부 헤드 (HS-09 MCSS·하부헤드, HS-10 UPTPS·상부헤드) | — | 미구현 (단열) |
@@ -20,8 +20,8 @@ SG-0과 S0 system_loop는 그 위에서 커밋 전이다.
 `Vessel(geometry["rpv"], R1SolidProperties(), name="rpv", z_faces=..., initial=dict(T=...), links=(("riser_rpv", "to_a"), ("rpv_rccs", "to_a")))`
 - **상태:** `{name}.T` (N,) differential. RPV 측벽을 반경 1노드 × 축 N셀로 둔다. 두께 133 mm, k 40이라 Biot가 작다.
 - **포트:** `inner_surface[i]`, `outer_surface[i]`는 같은 키를 가리키는 별칭이다 (단일 벽 노드, 저장항 중복 없음).
-- **에너지식:** ρ c_p V dT/dt − Σ 링크 열률 − 축방향 전도 = 0. 열은 `context.heat_rates["링크.to_a|to_b"]` (N,)로만 받는다.
-  링크 열률이 없으면 `ModelInputMissing`.
+- **에너지식:** ρ c_p V dT/dt − Σ 링크 열전달률 − 축방향 전도 = 0. 열은 `context.heat_rates["링크.to_a|to_b"]` (N,)로만 받는다.
+  링크 열전달률이 없으면 `ModelInputMissing`.
 - **물성:** `R1SolidProperties`의 `pressure_vessel` (SA533B, R1 Table AIV.12: k 40, ρ 7500, c_p 580, ε 0.85).
 
 ## RCCS-0 `RCCS0Sink`
@@ -30,7 +30,7 @@ SG-0과 S0 system_loop는 그 위에서 커밋 전이다.
 - **열 경로:** RPV 외면 → 원자로 공동 → RCCS 경계(r 4.633 m, ε 0.80, 30 °C, R1 Table I.10).
   - 복사 ε_eff σ A (T⁴ − T_s⁴), ε_eff = 1/(1/ε_RPV + (r_o/r_s)(1/ε_RCCS − 1)) = 0.735 (변수표 0.74)
   - 정체 공기 전도 2π k_air Δz (T − T_s)/ln(r_s/r_o) (k_air 0.068)
-- **링크:** `.link()`가 ThermalLink `rpv_rccs`를 돌려준다 (to_a = −Q는 RPV로, to_b = [ΣQ]는 열침원으로). 독립 상태는 없다.
+- **링크:** `.link()`가 ThermalLink `rpv_rccs`를 돌려준다 (to_a = −Q는 RPV로, to_b = [ΣQ]는 heat sink로). 독립 상태는 없다.
 
 ## 표면–유체 대류 링크 `SurfaceFluidConvection`
 
@@ -84,9 +84,9 @@ Role 5 `HeatExchanger` 상위 조립기에 네 부품을 주입한다:
   - 수력직경은 geometry `hydraulic_diameter_m` 0.05766 m [계산]을 쓴다 (2026-11-27 #31, R19 Table 5.3-8). 인자로 덮어쓸 수 있고, 둘 다 없으면 `ModelInputMissing`.
   - 1D 셀 면적은 `mean_flow_area_m2` 6.6622 m²(공극률 0.7218 × 9.23)다. 최소 자유유로면적 3.8458 m²는 SG-2 교차류 상관식용으로 남긴다.
   - 포트는 `helium_inlet`·`helium_outlet`이고, HeliumInventory와 `coupling_state()`를 제공한다.
-- **관벽 `NoStorageWall`:** SG-0은 관벽 축열이 없다. 상태·잔차 없이 순열률이 0인지만 확인한다 (에너지 누락 방지).
+- **관벽 `NoStorageWall`:** SG-0은 관벽 축열이 없다. 상태·residual 없이 순 열전달률이 0인지만 확인한다 (에너지 누락 방지).
 - **2차측 `FixedTemperatureWaterSink`:** 일정 온도 액체 물이다 (operation.yaml `boundaries.sg_heat_sink`: 466.15 K [제안], 상변화 없음, 물 포트 없음).
-  - `calibrate_outlet_K=528.15`(정상 초기화)는 미지수 `{name}.U_overall`과 잔차 T_He,출구 − 528.15 K를 둔다.
+  - `calibrate_outlet_K=528.15`(정상 초기화)는 미지수 `{name}.U_overall`과 residual T_He,출구 − 528.15 K를 둔다.
   - `U=값`(과도)은 상태가 없다. 둘 중 하나만 받는다.
 - **결합 `SG0Coupling`:** Q_i = U A_i (T_He,i − T_물), (to_helium, to_wall_he, to_wall_sec, to_secondary) = (−Q, Q, −Q, Q).
   A_i는 `heat_transfer_area_m2`(관 외면 4020 m², 높이 비례)다. T_He,i는 셀 값(1차 상류에서 셀 출구 상태)이다.

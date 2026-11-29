@@ -76,7 +76,7 @@ builder는 실행 전에 조건의 계산 영역에 필요한 키를 모두 검�
 | 키 | 단위 | 쓰는 곳 |
 | --- | --- | --- |
 | `reactor.power_distribution.{type, axial_fraction, channel_fraction}` | 1, (17,), 유로별 | 지정 출력 분포. 조건의 `reactor.power_distribution`과 같아야 함 |
-| `compressor.*` (`rated_heat_to_helium_W` 등) | W, rad/s, Pa | 순환기 입열 Q = Q_rated (ṁ/ṁ_rated)³ |
+| `compressor.*` (`rated_heat_to_helium_W` 등) | W, rad/s, Pa | 순환기 heat input Q = Q_rated (ṁ/ṁ_rated)³ |
 | `boundaries.sg_heat_sink.{mode, phase_change, water_temperature_K, overall_U_estimate_W_m2K}` | –, K, W/(m²·K) | SG-0 (조건의 물 온도와 같아야 함) |
 | `initial_distribution.stations[].{node, T_K, p_Pa}` | K, Pa | 초기 추정 온도, 지점 압력 비교 |
 | `helium_inventory.reference_kg` | kg | 재고량 비교 기준 (R22 2,585 kg, 정체 공간 포함 총재고와 비교) |

@@ -244,7 +244,7 @@ plant_elevations:
     core_z_m: 7.88                # [계산] 활성노심 기하 중심. 출력분포 가중값은 담당 3 결과로 교체
     fsh_center_z_m: -1.90
     ees_center_z_m: -8.09
-    fsh_duty_fraction: 0.07       # [가정] 하한. 증기 17.3 MPa, 482 → 541 °C 엔탈피 증가 / 총 열부하
+    fsh_duty_fraction: 0.07       # [가정] 하한. 증기 17.3 MPa, 482 → 541 °C enthalpy 증가 / 총 열부하
     sg_z_m: -7.66                 # [가정] EES 안 축방향 열부하 균일. EES만 쓰면 −8.09
     delta_z_m: 15.5               # [계산] EES만 쓰면 16.0, f = 0.10이면 15.4
   # 남은 불확실성: 순환기 압축기 날개 고도(장착면 8.2 사용), FSH/EES 열부하 비율,

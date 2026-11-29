@@ -1,12 +1,12 @@
 """Role 2 노심 유체 모델.
 
-``CoreFluid``는 상위 ``Core``가 요구하는 계약(Protocol)이고, ``ParallelChannelCoreFluid``가 그 실제 구현이다.
+``CoreFluid``는 상위 ``Core``가 요구하는 인터페이스(Protocol)이고, ``ParallelChannelCoreFluid``가 그 실제 구현이다.
 
 모델 (팀 보고서 [2] 파트 B §3, 파트 C §2·§4, 파트 D §4.3)
     상부 플레넘(입구 포트)과 하부 플레넘(출구 포트) 사이의 병렬 1D 유로 M개(기본: average, hot, bypass) × N셀.
-    셀 엔탈피 h_he (미분), 셀 국부 압력 p_fluid_cell (대수), 면 유량 m_dot_fluid_face (기본 대수, N+1개).
-    밀도·물성은 전역 p_sys(지정 하부 플레넘이 등록)와 셀 엔탈피로 평가한다 (저마하수).
-    잔차: 유로마다 질량 N + 에너지 N + 운동량 N+1, 포트마다 유량 합·유출 엔탈피 혼합 2개,
+    cell enthalpy (h_he) (미분), 셀 국부 압력 p_fluid_cell (대수), 면 유량 m_dot_fluid_face (기본 대수, N+1개).
+    밀도·물성은 전역 p_sys(지정 하부 플레넘이 등록)와 cell enthalpy (h)로 평가한다 (저마하수).
+    residual: 유로마다 질량 N + 에너지 N + 운동량 N+1, 포트마다 유량 합·유출 enthalpy 혼합 2개,
           Type I 고정 우회 분율을 쓰면 분율식 1개 (대응 미지수: 우회 보정 압력손실 dp_bypass_cal).
     포트 4개 상태(p, m_dot, h_outflow, h_instream) 중 나머지 2개 식은 접속부(StreamJunction)가 준다.
 
@@ -16,7 +16,7 @@
     출구 면 N: (p_out − p_{N−1}) − ṁ²/(2ρA²) + K_out 손실 + 셀 N−1 반셀 마찰·중력 = 0 (정방향 순변화 0, K_out = 1)
     역류 K는 입구 1.0, 출구 0.5 (보고서 [2] C 표, 날카로운 입구·출구).
 
-열률
+열전달률
     ``residual(..., heat_rate=...)``의 heat_rate는 유체 셀로 들어오는 W 배열이고, 유로 순서대로 이어 붙인 (M·N,)이다
     (``cell_order``). 고체 온도·출력은 등록하지 않는다.
 """
@@ -239,7 +239,7 @@ class ParallelChannelCoreFluid(Component):
                                      face_K=self.face_K.get(ch.label))
 
     def face_pressure_terms(self, t, y, context):
-        """유로별 면 운동량 압력 항 [Pa] {유로: dict(acc, fric, form, grav, m, rho, A)} (잔차와 같은 계산).
+        """유로별 면 운동량 압력 항 [Pa] {유로: dict(acc, fric, form, grav, m, rho, A)} (residual과 같은 계산).
 
         비가역 손실 = fric + form. Type I 고정 우회 분율이면 우회 유로에 ``dp_cal``(출구 면 보정 압력손실)도 준다.
         """
@@ -271,7 +271,7 @@ class ParallelChannelCoreFluid(Component):
                                    m_dot_dot=s["m_dot_dot"])
         return np.asarray(r, dtype=float)
 
-    # -------------------------------------------------------------- 잔차
+    # -------------------------------------------------------------- residual
     def residual(self, t, y, ydot, context, *, heat_rate):
         heat_rate = np.asarray(heat_rate, dtype=float)
         n_cells = sum(ch.n for ch in self.channels)
@@ -302,7 +302,7 @@ class ParallelChannelCoreFluid(Component):
             last_h.append(s["h"][-1])
 
         first_faces, last_faces = np.array(first_faces), np.array(last_faces)
-        # 포트 유출 엔탈피: 포트 밖으로 나가는 유로 유량으로 가중한 혼합 (항상 정의되도록 매끄러운 가중)
+        # 포트 유출 enthalpy: 포트 밖으로 나가는 유로 유량으로 가중한 혼합 (항상 정의되도록 매끄러운 가중)
         w_in = _smooth_relu(-first_faces, self.m_eps)
         w_out = _smooth_relu(last_faces, self.m_eps)
         h_mix_in = float(np.dot(w_in, first_h) / w_in.sum())

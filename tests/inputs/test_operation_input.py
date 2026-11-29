@@ -148,7 +148,7 @@ def test_power_distribution_fractions_sum_to_one_and_sit_on_fuel():
 
 
 def test_sg0_water_sink_estimate_reproduces_rated_heat_removal():
-    """SG-0: 일정 온도 액체 물 열침원. U 추정값 × 전열면적 × LMTD가 정격 제거열 352.2 MW와 맞는지."""
+    """SG-0: 일정 온도 액체 물 heat sink. U 추정값 × 전열면적 × LMTD가 정격 제거열 352.2 MW와 맞는지."""
     sink = _op()["boundaries"]["sg_heat_sink"]
     assert sink["mode"] == "fixed_temperature_liquid_water" and sink["phase_change"] is False
     T_in = sink["rated_helium_inlet_temperature_K"]
