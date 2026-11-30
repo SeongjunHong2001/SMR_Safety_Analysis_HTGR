@@ -30,7 +30,7 @@ from solvers import DASSL
 from solvers.initialization import consistent_initialize
 from solvers.jacobian import finite_difference_jacobian
 from solvers.newton import NewtonOptions, newton_solve
-from system.builder import ROOT, BuiltSystem, build_system, fingerprint_of, load_inputs
+from system.builder import ROOT, BuiltSystem, build_system, fingerprint_of, load_inputs, steady_parameters
 from validation import conservation
 
 SG_U_KEY = "sg.secondary.U_overall"
@@ -67,8 +67,8 @@ def settings_from_scenario(inputs) -> RunSettings:
             raise ModelInputMissing(f"{sf}: missing solution.{where}{key} (scenario '{inputs.scenario_name}')")
         return mapping[key]
 
-    if req(sol, "method", "") != "solve_steady_state":
-        raise NotImplementedError(f"{sf}: solution.method {sol['method']!r} (only solve_steady_state)")
+    if req(sol, "method", "") not in ("solve_steady_state", "transient"):
+        raise NotImplementedError(f"{sf}: solution.method {sol['method']!r} (solve_steady_state | transient)")
     nw = req(sol, "newton", "")
     newton = NewtonOptions(max_iter=int(req(nw, "max_iter", "newton.")), rtol=float(req(nw, "rtol", "newton.")),
                            atol=float(req(nw, "atol", "newton.")))
@@ -86,18 +86,29 @@ def settings_from_scenario(inputs) -> RunSettings:
 # =====================================================================
 # 공통 도구
 # =====================================================================
-def residual_pattern(residual, t, y, ydot, *, scale=None):
+PATTERN_PERTURBATION = 1.0e-3     # 상태 척도 대비 (구조 패턴용 일반점)
+
+
+def residual_pattern(residual, t, y, ydot, *, scale=None, perturb=PATTERN_PERTURBATION, seed=12345):
     """F_y와 F_ydot 비영 패턴의 합집합 + 대각 (bool 밀집 행렬).
 
     두 도함수를 따로 유한차분해 합친다. y와 ydot을 한 열에서 함께 섭동하면 F_y + c·F_ydot의 패턴이 되어,
     두 항이 상쇄되는 열(예: F0 = y0 − c·y1 + ẏ1)에서 각각 비영인 성분이 빠진다.
+    F_y는 주어진 점과, 상태 척도 × ``perturb``만큼 고정 난수로 흔든 일반점에서 한 번 더 구해 합친다.
+    초기 추정이 균일 엔탈피라 h − h_in = 0인 점에서는 ∂(에너지)/∂ṁ이 0이 되어 패턴에서 빠지고, 이후 Newton이
+    부정확한 Jacobian으로 선형 수렴한다 (HS-11 추가로 드러남, 2026-11-30). perturb=0이면 주어진 점만 쓴다.
     ``scale``(상태 척도)로 나눈 변수에서 차분한다.
     """
     y, ydot = np.asarray(y, dtype=float), np.asarray(ydot, dtype=float)
     s = np.ones_like(y) if scale is None else np.asarray(scale, dtype=float)
     J_y = finite_difference_jacobian(lambda z: residual(t, z * s, ydot), y / s, step_scales=1.0)
     J_ydot = finite_difference_jacobian(lambda z: residual(t, y, z * s), ydot / s, step_scales=1.0)
-    return (J_y != 0) | (J_ydot != 0) | np.eye(y.size, dtype=bool)
+    pattern = (J_y != 0) | (J_ydot != 0) | np.eye(y.size, dtype=bool)
+    if perturb:
+        y_p = y + perturb * s * np.random.default_rng(seed).standard_normal(y.size)
+        J_p = finite_difference_jacobian(lambda z: residual(t, z * s, ydot), y_p / s, step_scales=1.0)
+        pattern |= J_p != 0
+    return pattern
 
 
 def jacobian_pattern(system, t, y, ydot):
@@ -145,7 +156,18 @@ def solve_steady(built: BuiltSystem, settings: RunSettings) -> SteadyResult:
     pattern = jacobian_pattern(system, 0.0, y0, zero) if settings.sparse_jacobian else None
     sol = newton_solve(lambda y: system.residual(0.0, y, zero), y0, options=settings.newton,
                        residual_scale=system.residual_scales(), jacobian_sparsity=pattern)
+    iterations = sol.iterations
     norm, worst = scaled_norm(system, 0.0, sol.x, zero)
+    # Newton 기준은 첫 잔차에 비례(atol + rtol·max(1, r0))해 큰 r0에서 느슨하게 멈출 수 있다. 직전 해에서 다시 시작해
+    # (r0가 작아짐) 절대 허용 아래로 내려가게 한다 (최대 3회).
+    for _ in range(3):
+        if norm <= settings.steady_residual_max:
+            break
+        sol = newton_solve(lambda y: system.residual(0.0, y, zero), sol.x, options=settings.newton,
+                           residual_scale=system.residual_scales(), jacobian_sparsity=pattern)
+        iterations += sol.iterations
+        norm, worst = scaled_norm(system, 0.0, sol.x, zero)
+    sol.iterations = iterations
     if norm > settings.steady_residual_max:
         raise RuntimeError(f"steady state not converged: scaled residual {norm:.3e} at {worst} "
                            f"(> {settings.steady_residual_max:g})")
@@ -154,23 +176,28 @@ def solve_steady(built: BuiltSystem, settings: RunSettings) -> SteadyResult:
 
 @dataclass
 class Verification:
-    built: BuiltSystem                 # 과도 계 (원래 질량식, 보정 U 고정)
+    built: BuiltSystem                 # 과도 계 (원래 질량식, 보정값 고정)
     y: np.ndarray
     residual_norm: float
     worst_residual_id: str
     U_sg: float | None
+    calibrated: dict = field(default_factory=dict)   # 정상 → 과도 보정값 (builder.steady_parameters)
 
 
 def verify_steady(steady: SteadyResult, settings: RunSettings, *, power=None) -> Verification:
-    """정상해를 교체 전 과도 잔차에 ydot = 0으로 넣어 다시 확인한다 (steady_state.yaml solution.verification)."""
-    reg = steady.built.system.registry
-    U = float(reg.get(steady.y, SG_U_KEY)) if SG_U_KEY in reg.names else None
-    bt = build_system(steady.built.inputs, mode="transient", U_sg=U, power=power)
+    """정상해를 교체 전 과도 잔차에 ydot = 0으로 넣어 다시 확인한다 (steady_state.yaml solution.verification).
+
+    정상 계의 보정 미지수(SG-0 U, SG-R h_ref, 순환기 speed0·drive_torque0, 반응도 기준온도, 우회 K_cal)를
+    steady_parameters로 모아 과도 계에 고정값으로 넘긴다.
+    """
+    cal = steady_parameters(steady.built, steady.y)
+    U = cal.get(SG_U_KEY)
+    bt = build_system(steady.built.inputs, mode="transient", calibrated=cal, power=power)
     y = transfer_state(steady.built, steady.y, bt)
     norm, worst = scaled_norm(bt.system, 0.0, y, np.zeros_like(y))
     if norm > settings.steady_residual_max:
         raise RuntimeError(f"steady solution fails the transient residual: {norm:.3e} at {worst}")
-    return Verification(bt, y, norm, worst, U)
+    return Verification(bt, y, norm, worst, U, cal)
 
 
 @dataclass
@@ -225,6 +252,21 @@ def summary(built: BuiltSystem, t, y) -> dict:
          "fuel_temperature_max_K": float(out["core.solid.T_fuel_max"]),
          "core_outlet_temperature_K": float(out["core.fluid.T_outlet_mixed"]),
          "rpv_temperature_max_K": float(out["rpv.T_max"])}
+    # 연료 최고온도 위치: 컴팩트 평균(노드)과 컴팩트 중심(정상 근사) 각각. TRISO 입자 모델은 없다
+    solid = built.parts.get("solid")
+    if solid is not None:
+        z = np.asarray(built.inputs.geometry["core"]["elevation_profile_m"], dtype=float)
+        zc = 0.5 * (z[1:] + z[:-1])
+        for basis, suffix in (("compact_average", "T_fuel"), ("compact_center", "T_compact_center")):
+            best = None
+            for col in solid.columns:
+                arr = np.asarray(out[f"core.solid.{col.label}.{suffix}"], dtype=float)
+                i = int(np.argmax(arr))
+                if best is None or arr[i] > best[0]:
+                    cell = int(np.flatnonzero(col.fuel)[i])
+                    best = (float(arr[i]), col.label, cell, float(zc[cell]))
+            s[f"fuel_temperature_max_{basis}_K"] = best[0]
+            s[f"fuel_temperature_max_{basis}_location"] = {"channel": best[1], "cell": best[2], "z_m": best[3]}
     # He 재고: 모델 유로 체적(과도 질량 보존 진단과 같은 정의)과, 정체 공간을 더한 비교용 총재고 추정을 따로 둔다
     m_model = conservation.helium_mass(built, t, y)
     stagnant = conservation.stagnant_helium_mass(built, t, y)
@@ -245,8 +287,11 @@ def summary(built: BuiltSystem, t, y) -> dict:
     T_barrel = np.asarray(out["core.solid.core_barrel.T"], dtype=float)
     s["core_barrel_temperature_avg_K"] = float(T_barrel @ dz / dz.sum()) if T_barrel.shape == dz.shape else None
     if "sg" in built.parts:
-        s["sg_heat_removal_W"] = float(out["sg.secondary.Q_removed"])
-        s["sg_overall_U_W_m2K"] = float(out["sg.secondary.U_overall"])
+        s["sg_heat_removal_W"] = bal["sg_removed_W"]
+        if "sg.secondary.U_overall" in out:
+            s["sg_overall_U_W_m2K"] = float(out["sg.secondary.U_overall"])
+        if "sg.reduced.h_ref" in out:
+            s["sg_helium_h_ref_W_m2K"] = float(out["sg.reduced.h_ref"])
         s["sg_helium_outlet_temperature_K"] = float(np.asarray(out["sg.helium.T_he"])[-1])
     if "main_circulator" in built.parts:
         s["circulator_pressure_rise_Pa"] = float(out["main_circulator.pressure_rise"])

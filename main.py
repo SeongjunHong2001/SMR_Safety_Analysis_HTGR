@@ -2,6 +2,7 @@
 
 기본(인자 없음 또는 --demo)은 실제 원자로가 아닌 3변수 Demo DAE를 계산한다 (output/results/demo_dae.csv).
 --scenario steady_state 는 config에서 실제 Role 1–4 모델로 S0 정상상태를 조립·풀이한다 (system/simulation.py).
+--transient <시나리오> --condition <조건> 은 정상 초기화 → 과도 이전 → 사건 재시작 적분 (system/transient.py).
 미정 입력이 있으면 파일·키·시나리오를 적고 종료 코드 2로 실패한다.
 """
 import argparse
@@ -76,6 +77,26 @@ def run_scenario_cli(args):
     return 0
 
 
+def run_transient_cli(args):
+    """--transient 실행. 성공 0 (판정 FAIL도 0, 결과 파일에 기록), 미정 입력·미구현 2."""
+    from models._inputs import ModelInputMissing
+    from system.transient import run_transient_scenario
+    try:
+        report = run_transient_scenario(args.transient, args.condition, assumptions=args.assumptions or (),
+                                        config_dir=args.config_dir, output_dir=args.output_dir)
+    except (ModelInputMissing, NotImplementedError, FileNotFoundError, KeyError, ValueError) as exc:
+        print(f"[{args.transient}] not run — missing input or implementation:", file=sys.stderr)
+        print(exc, file=sys.stderr)
+        return 2
+    j = report.judgement
+    print(f"  judgement: {'PASS' if j['pass'] else 'FAIL'} (conservation {j['conservation_pass']}, "
+          f"ranges {j['range_pass']}, acceptance {[k for k, v in j['acceptance'].items() if not v['pass']] or 'ok'})")
+    vs = report.verification_status()
+    print(f"  code_complete {vs['code_complete']}, data_validated {vs['data_validated']} "
+          f"({len(vs['unvalidated_inputs_[가정]'])} [가정]/test_only input(s))")
+    return 0
+
+
 def run_calibration_cli(args):
     """--calibrate: S0 system_loop 정상해에서 연결부 K 보정 후 파일로 쓴다. 성공 0, 실패 2."""
     from models._inputs import ModelInputMissing
@@ -106,6 +127,7 @@ if __name__ == '__main__':
     parser.add_argument('--demo', action='store_true', help='Run dummy heater/cooler DAE (default)')
     parser.add_argument('--solver-config', default='config/solver.yaml', help='demo solver settings')
     parser.add_argument('--scenario', help='scenario file name under <config-dir>/scenarios (e.g. steady_state)')
+    parser.add_argument('--transient', help='transient scenario under <config-dir>/scenarios (e.g. transient_cases)')
     parser.add_argument('--condition', help='conditions.<name> (default: scenario default_condition)')
     parser.add_argument('--config-dir', default=None, help='directory with geometry.yaml, operation.yaml, scenarios/')
     parser.add_argument('--assumptions', action='append',
@@ -123,6 +145,8 @@ if __name__ == '__main__':
     args.assumptions = (args.assumptions or []) + (args.calibration or [])
     if args.calibrate:
         sys.exit(run_calibration_cli(args))
+    if args.transient:
+        sys.exit(run_transient_cli(args))
     if args.scenario:
         sys.exit(run_scenario_cli(args))
     run_demo(args.solver_config)

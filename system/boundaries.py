@@ -20,19 +20,22 @@ class FixedSystemPressure(Component):
 
     def __init__(self, p_ref, *, name="bc_p_sys", tau_s=1.0, p_sys_key="p_sys"):
         self.name = name
-        self.p_ref = float(p_ref)
+        self.p_ref = p_ref if callable(p_ref) else float(p_ref)
         self.tau = float(tau_s)
         self.p_sys_key = p_sys_key
-        if not self.p_ref > 0 or not self.tau > 0:
+        if not _value(self.p_ref, 0.0) > 0 or not self.tau > 0:
             raise ValueError("FixedSystemPressure needs positive p_ref and tau_s")
 
+    def breakpoints(self):
+        return tuple(getattr(self.p_ref, "breakpoints", ())) if callable(self.p_ref) else ()
+
     def register(self, registry):
-        registry.register(self.p_sys_key, kind="differential", unit="Pa", initial=self.p_ref, scale=1e5,
+        registry.register(self.p_sys_key, kind="differential", unit="Pa", initial=_value(self.p_ref, 0.0), scale=1e5,
                           owner="primary_loop")
 
     def residual(self, t, y, ydot, context):
         p = float(context.get(y, self.p_sys_key))
-        return np.array([float(context.get(ydot, self.p_sys_key)) + (p - self.p_ref) / self.tau])
+        return np.array([float(context.get(ydot, self.p_sys_key)) + (p - _value(self.p_ref, t)) / self.tau])
 
     def residual_ids(self):
         return (f"{self.name}.relax",)
@@ -41,18 +44,24 @@ class FixedSystemPressure(Component):
         return np.array([1e5])
 
 
+def _value(v, t):
+    return float(v(t)) if callable(v) else float(v)
+
+
 class PortBoundary(Component):
     """잘린 연결부의 포트 하나에 유량 또는 압력, 그리고 들어오는 stream 엔탈피를 지정한다 (잔차 2개).
 
     ``FluidStreamPort``의 포트 잔차 2개(압력/유량 중 하나, h_instream)를 StreamJunction 대신 준다.
+    값은 상수 또는 시간 함수(system.signals 신호, t → 값)다. 일반 경계는 models.boundary를 본다.
     """
 
     def __init__(self, name, port, *, h_in, m_dot=None, p=None):
         if (m_dot is None) == (p is None):
             raise ValueError(f"{name}: give exactly one of m_dot or p")
-        self.name, self.port, self.h_in = name, port, float(h_in)
-        self.m_dot = None if m_dot is None else float(m_dot)
-        self.p = None if p is None else float(p)
+        self.name, self.port = name, port
+        self.h_in = h_in if callable(h_in) else float(h_in)
+        self.m_dot = None if m_dot is None else (m_dot if callable(m_dot) else float(m_dot))
+        self.p = None if p is None else (p if callable(p) else float(p))
 
     def register(self, registry):
         pass
@@ -60,10 +69,14 @@ class PortBoundary(Component):
     def connected_ports(self):
         return (self.port,)
 
+    def breakpoints(self):
+        return tuple(b for v in (self.h_in, self.m_dot, self.p) if callable(v) for b in getattr(v, "breakpoints", ()))
+
     def residual(self, t, y, ydot, context):
         g = lambda k: float(context.get(y, k))  # noqa: E731
-        first = g(self.port.m_dot) - self.m_dot if self.m_dot is not None else g(self.port.p) - self.p
-        return np.array([first, g(self.port.h_instream) - self.h_in])
+        first = (g(self.port.m_dot) - _value(self.m_dot, t) if self.m_dot is not None
+                 else g(self.port.p) - _value(self.p, t))
+        return np.array([first, g(self.port.h_instream) - _value(self.h_in, t)])
 
     def residual_ids(self):
         return (f"{self.name}.{'mass_flow' if self.m_dot is not None else 'pressure'}", f"{self.name}.instream")
