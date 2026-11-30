@@ -64,8 +64,8 @@ TRISO 입자 내부 커널 온도를 직접 구한 값과 구분해야 한다. R
 보존 오차가 작다는 사실과 실제 장치의 온도·압력을 정확히 예측한다는 사실은 서로 다른 확인 항목이다.
 
 치수와 선택 근거는 [형상 파일](../config/geometry.yaml), 물성은 [물성 파일](../data/properties/r1_benchmark_properties.yaml)에 있다.
-상세 식은 [유동](../physics/flow.py)·[압력손실](../physics/pressure_loss.py)·[열전달](../physics/heat_transfer/) 코드와
-[노드·수식 통합표](model_atlas/HTGR_모델_노드_수식_연결.xlsx)를 참고한다.
+상세 식은 [유동](../physics/flow.py)·[압력손실](../physics/pressure_loss.py)·[열전달](../physics/heat_transfer/) 코드에서 확인한다.
+노드·수식 통합 Excel은 로컬 검토 자료로 관리한다.
 
 ## 코드를 수정할 때
 
@@ -87,8 +87,8 @@ TRISO 입자 내부 커널 온도를 직접 구한 값과 구분해야 한다. R
 
 장치·연결을 추가하면 변수와 방정식 수, 중복 조건, 단위, 초기상태의 일관성과 보존 검사를 함께 확인한다.
 온도는 K, 압력은 Pa(a), 유량은 kg/s를 사용한다. 열전달률 W는 초당 전달되는 에너지의 양이며 에너지 자체는 J로 나타낸다.
-변수 목록은 [CSV](variable_registry.csv)가 기준이다. `python -B scripts/compare_variable_registry.py`로 [Excel](HTGR_전체시스템_통합변수표_SG_RCCS_보완반영.xlsx)과 대조한다.
-코드 시험은 `python -m pytest -q`, 표기 검사는 `python -B scripts/check_terminology.py`로 실행한다.
+변수 목록은 [CSV](variable_registry.csv)가 기준이다. 코드 시험은 `python -m pytest -q`로 실행한다.
+Excel 대조와 문서 표기 검사는 로컬 문서 작업 환경에서 수행한다.
 
 ## 검증 기록과 한계
 
@@ -127,19 +127,9 @@ K나 열전달계수를 맞출 때 사용한 목표값과 일치하는 것만으
 
 ## Word·Excel 관리
 
-검수한 최신본과 생성 이력 JSON을 `docs/`에 한 벌만 보관한다. 이전 판은 Git 이력으로 관리한다.
-문서의 생성 시점과 소스 해시는 함께 저장한 JSON으로 확인한다. 코드가 바뀌면 문서도 갱신이 필요한지 검토한다.
-계산 결과 `output/`, 문서 작업 중간물 `outputs/`, 렌더링 이미지·캐시는 Git에서 제외한다.
+Word·Excel 문서, 생성 이력 JSON, 내부 검토 자료, 문서 생성·검수 도구와 문서 전용 검사는 로컬 PC에서 관리한다.
+파일은 기존 경로에 보관하고 `.gitignore`로 Git 추적에서 제외한다. 제외된 파일을 강제로 추가하지 않는다.
 
-| 문서 | 생성 스크립트 (`scripts/`) |
-| --- | --- |
-| [코드 설명서](code_guide/HTGR_코드_구조_및_실행흐름_설명서.docx) | `build_code_guide.py` |
-| [노드 점검표](model_review/HTGR_모델_노드_통합점검.docx) | `build_node_review.py` |
-| [통합 Excel](model_atlas/HTGR_모델_노드_수식_연결.xlsx) | `render_model_workbook.mjs` |
-| [영문 매뉴얼](scenario_manual/HAMSTER_Scenario_Input_and_Execution_Manual.docx) | `build_scenario_manual.py` |
-
-앞의 세 문서는 `python -B scripts/export_model.py`로 자료를 먼저 추출한다.
-Word 생성에는 `python-docx`·`lxml`·`Pillow`, Excel 생성에는 `@oai/artifact-tool`을 제공하는 실행 환경이 필요하다.
-Word의 페이지·표 배치는 `scripts/verify_code_guide.ps1 -DocumentPath <파일>` 또는 `scripts/verify_node_review.ps1`로 확인한다.
-재생성한 Word는 페이지 배치를, Excel은 시트·수식·연결을 확인한 뒤 교체한다.
-매뉴얼 예제는 [input_example.yaml](scenario_manual/input_example.yaml), 기준설계 원본은 [references/](references/)에 보관한다.
+저장소에는 이 안내와 입력 안내 Markdown, 변수·방정식 기준 CSV를 유지한다.
+수치 감사 도구 `scripts/audit_s0.py`와 계산 코드의 자동검사는 계속 Git에서 관리한다.
+문서 작업용 패키지와 생성·검수 절차는 로컬 문서 작업 환경에서 별도로 관리한다.
