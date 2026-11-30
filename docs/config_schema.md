@@ -175,5 +175,12 @@ PI 제어, 물 유입 조성, SG-R, RCCS-1의 선택 키와 미확보 입력은 
 미확보 입력은 실행 전에 보고하며, `test_only_transient_inputs.yaml`은 코드 확인용 합성 값이다.
 실제 장치 자료를 대신하는 검증 데이터로 사용하지 않는다.
 
+문헌 추정 입력은 `--assumptions config/assumptions/mhtgr350_literature_estimates.yaml`로 적용한다.
+기준 YAML의 `null`만 채우고 출처 파일·키·값을 결과 `assumptions`에 기록한다.
+추정 파일의 `meta.evidence`에서 출처·URL·범위·변환·추가 가정을 확인한다. 합성 시험 파일과 함께 쓰지 않는다.
+이 입력은 `feature_matrix`의 MCSS·UPTPS 네 층 두께까지 공학 추정으로 채운다.
+문헌에서 확보하지 못한 수치는 `meta.evidence.structure_layer_thicknesses`에 추정 이유·열저항·질량·민감도 범위를 기록한다.
+적용값과 남은 한계는 [문헌 추정 입력 안내](model.md#문헌-추정-입력-적용-2026-12-01)를 참고한다.
+
 `acceptance`에 등록되지 않은 계산량 이름이나 유한하지 않은 한계값을 쓰면 오류로 처리한다.
 최대값 판정과 범위 검사는 CSV 출력 간격과 관계없이 모든 수용 계산점을 사용한다.

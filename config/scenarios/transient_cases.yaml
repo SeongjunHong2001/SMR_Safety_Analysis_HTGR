@@ -144,7 +144,7 @@ conditions:
   # -------------------------------------------------------------------
   water_ingress:
     description: SG 입구 플레넘(300)으로 증기 유입 2 kg/s × 60 s (주입 이력 test_only) — 전역 균일 조성 혼합 물성,
-      성분 보존, 흑연–증기 반응 질량·에너지 항 (반응 계수 test_only)
+      성분 보존, H-451 흑연–증기 LH 반응 질량·에너지 항 (주입 이력과 혼합·질량 근사는 검증 필요)
     initial_condition: steady_state/system_loop
     overrides:
       stagnant_volumes: state
@@ -159,12 +159,24 @@ conditions:
         mass_flow_kg_s: {type: table, t_s: [0.0, 5.0, 15.0, 65.0, 75.0], values: [0.0, 0.0, 2.0, 2.0, 0.0]}   # test_only
         temperature_K: 814.15                    # [원문] 주증기 온도 541 °C (R19 Table 5.1-1)
         composition: {H2O: 1.0}
-        reaction:                                # test_only 합성 계수 (반응 항 경로 확인용, 물리값 아님)
-          k0_mol_m2_s_Pa_n: 1.0e-6
-          activation_energy_J_mol: 1.5e+5
-          pressure_order: 0.5
-          effective_area_m2: 1.0e+4
-          source: test_only
+        reaction:                                # 첨부 [9]; DOE-HTGR-88111 Rev.0 §4.3.2.1/Table 4.3-1 (SI)
+          model: langmuir_hinshelwood
+          k1_per_s_Pa: 900.0
+          k2_per_Pa_n: 110.0
+          k3_per_Pa: 30.0
+          Ea1_J_mol: 274000.0                     # 원문 E_j는 음수; 코드는 exp(-Ea_j/RT) 양수 규약
+          Ea2_J_mol: 74660.0
+          Ea3_J_mol: 95850.0
+          hydrogen_order: 0.75
+          gas_constant_J_molK: 8.314
+          burnoff_factor: 1.0                     # [가정] 원문 1% burnoff 정규화 상태에 고정
+          catalyst_factor: 1.0                    # [가정] 촉매 영향 없음
+          mass_basis: fuel_block_graphite        # [가정] 가열 셀의 흑연 웹만 반응, 컴팩트·반사체 제외
+          graphite_density_kg_m3: 1740.0          # 원문 H-451 밀도. 기하 체적×밀도 → kg, 질량분율/s → mol/s
+          source: "DOE-HTGR-88111 Rev.0 §4.3.2.1/Table 4.3-1, PDF pp.74–76 원문 대조 2026-12-01"
+          url: https://digital.library.unt.edu/ark:/67531/metadc708244/m2/1/high_res_d/714896.pdf
+          applicability: "화학반응 지배 LH 근사; 고온·고증기분압, 확산 제한, 질량 소모·Fb 변화, Grade-2114 BLH 보정 제외"
+          limitations_url: https://info.ornl.gov/sites/publications/Files/Pub119320.pdf
     end_time_s: 300
     events: []
     transient_solution: {max_step_s: 1.0, rtol: 1.0e-5, atol: 1.0e-5}
@@ -187,7 +199,10 @@ conditions:
       stagnant_volumes: state
       pressure_closure: {type: inventory, inventory_kg: 2585.0}
       solid_properties_mode: temperature_fluence
-      fluence_n_m2: {graphite_H451: 1.0e+25, graphite_2020: 1.0e+22}   # test_only 대표 조사량
+      # 첨부 [10]: E>0.18 MeV 영역 대표값 [가정]. 블록별 조사량 맵을 확보한 것은 아니다.
+      # H-451 2–3e25, 2020 공개 격자 0.4–20e22 n/m² 중 대표값. INL/EXT-21-64643.
+      # https://inldigitallibrary.inl.gov/sites/sti/sti/Sort_53305.pdf
+      fluence_n_m2: {graphite_H451: 3.0e+25, graphite_2020: 1.0e+23}
     end_time_s: 20
     events: []
 
