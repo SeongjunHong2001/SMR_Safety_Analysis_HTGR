@@ -41,4 +41,5 @@ python main.py --scenario power_80_percent.yaml --output-dir output/results/my_c
 
 - [입력과 시나리오 작성](docs/config_schema.md): 초기조건·입력 변화·풀이 설정·오류 확인·그래프 읽기
 - [모델·개발·검증 안내](docs/model.md): 계산 원리·주요 가정·개발 시 확인할 사항과 검증 범위
-- [영문 Word 매뉴얼](docs/scenario_manual/HAMSTER_Scenario_Input_and_Execution_Manual.docx): 전체 입력 예제와 세부 항목
+
+Word·Excel 문서, 내부 검토 자료와 문서 생성·검수 도구는 로컬 PC에서 관리하며 Git에 포함하지 않는다.

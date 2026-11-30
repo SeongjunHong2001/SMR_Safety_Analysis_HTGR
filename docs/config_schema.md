@@ -142,4 +142,4 @@ python main.py --scenario power_drop.yaml --condition system_loop --output-dir o
 수치 풀이가 실패하면 메뉴 실행은 `run.log`, 명령행 실행은 화면에 남은 오류 메시지를 입력과 함께 확인한다.
 파일 누락이나 입력 오류는 종료 코드 2, 풀이·판정 실패는 3으로 끝난다. 0은 수행한 검사 통과를 뜻한다.
 종료 코드 0인 경우에도 검사 수행 여부를 함께 확인한다.
-전체 입력 예제는 [영문 매뉴얼](scenario_manual/HAMSTER_Scenario_Input_and_Execution_Manual.docx), 모델 가정은 [모델 안내](model.md)를 참고한다.
+모델 가정은 [모델 안내](model.md)를 참고한다. 영문 Word 매뉴얼과 문서 생성 도구는 로컬 PC에서 별도로 관리한다.
