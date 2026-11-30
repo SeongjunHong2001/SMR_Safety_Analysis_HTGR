@@ -26,8 +26,9 @@ def _row(name, lo, hi, valid, *, info=False, note=""):
 def range_checks(built, t, Y, *, max_samples=200) -> dict:
     t = np.atleast_1d(np.asarray(t, dtype=float))
     Y = np.atleast_2d(np.asarray(Y, dtype=float))
-    stride = max(1, len(t) // max_samples)
-    idx = sorted(set(range(0, len(t), stride)) | {len(t) - 1})
+    # Safety/model validity decisions use every stored accepted state.  Keep the
+    # legacy argument for callers, but never use it to downsample a verdict.
+    idx = range(len(t))
     sys_ = built.system
     ctx = sys_.context
     he = built.parts["he"]

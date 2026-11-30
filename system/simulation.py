@@ -28,6 +28,7 @@ import yaml
 from models._inputs import ModelInputMissing
 from solvers import DASSL, IntegrationResult
 from solvers.jacobian import finite_difference_jacobian
+from solvers.initialization import consistent_initialize
 from solvers.newton import NewtonOptions, newton_solve
 from system.builder import ROOT, BuiltSystem, build_system, fingerprint_of, load_inputs, steady_parameters
 from system.progress import IntegrationProgress, load_progress_options
@@ -220,22 +221,44 @@ class Verification:
     worst_residual_id: str
     U_sg: float | None
     calibrated: dict = field(default_factory=dict)   # 정상 → 과도 보정값 (builder.steady_parameters)
+    initial_ydot: np.ndarray | None = None
 
 
-def verify_steady(steady: SteadyResult, settings: RunSettings, *, power=None) -> Verification:
-    """정상해를 교체 전 과도 residual에 ydot = 0으로 넣어 다시 확인한다 (steady_state.yaml solution.verification).
+def verify_steady(steady: SteadyResult, settings: RunSettings, *, power=None, control_inputs=None) -> Verification:
+    """Transfer stored states and calibrations, then compute consistent initial rates.
 
-    정상 시스템의 보정 미지수(SG-0 U, SG-R h_ref, 순환기 speed0·drive_torque0, 반응도 기준온도, 우회 K_cal)를
-    steady_parameters로 모아 과도 시스템에 고정값으로 넘긴다.
+    Finite irradiation histories need nonzero decay-group rates even when the
+    thermal initial state was obtained from a steady balance.
     """
     cal = steady_parameters(steady.built, steady.y)
     U = cal.get(SG_U_KEY)
-    bt = build_system(steady.built.inputs, mode="transient", calibrated=cal, power=power)
+    bt = build_system(steady.built.inputs, mode="transient", calibrated=cal, power=power,
+                      control_inputs=control_inputs)
     y = transfer_state(steady.built, steady.y, bt)
-    norm, worst = scaled_norm(bt.system, 0.0, y, np.zeros_like(y))
+    zero = np.zeros_like(y)
+    norm, worst = scaled_norm(bt.system, 0.0, y, zero)
+    yp = zero
+    if norm > settings.steady_residual_max:
+        pattern = jacobian_pattern(bt.system, 0.0, y, zero) if settings.sparse_jacobian else None
+        mask = bt.system.registry.differential_mask()
+        history_rates = np.zeros_like(mask)
+        for key in bt.system.registry.names:
+            if key.endswith(".d_hat"):
+                history_rates[bt.system.registry.spec(key).indices] = True
+        z_order = np.concatenate((np.flatnonzero(~mask), np.flatnonzero(mask)))
+        for _ in range(4):
+            y, yp = consistent_initialize(bt.system.residual, 0.0, y, mask, ydot_guess=yp,
+                                         options=settings.newton, residual_scale=bt.system.residual_scales(),
+                                         jacobian_sparsity=None if pattern is None else pattern[:, z_order])
+            # Only decay inventories may evolve at the initial operating point.
+            # Keep the existing steady thermal/hydraulic verification meaningful.
+            yp[~history_rates] = 0.0
+            norm, worst = scaled_norm(bt.system, 0.0, y, yp)
+            if norm <= settings.steady_residual_max:
+                break
     if norm > settings.steady_residual_max:
         raise SimulationFailure(f"steady solution fails the transient residual: {norm:.3e} at {worst}")
-    return Verification(bt, y, norm, worst, U, cal)
+    return Verification(bt, y, norm, worst, U, cal, yp)
 
 
 @dataclass

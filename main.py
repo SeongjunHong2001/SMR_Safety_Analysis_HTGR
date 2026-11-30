@@ -94,23 +94,29 @@ def run_scenario_cli(args):
 
 
 def run_transient_cli(args):
-    """--transient 실행. 성공 0 (판정 FAIL도 0, 결과 파일에 기록), 미정 입력·미구현 2."""
+    """--transient: success 0, invalid input 2, numerical/verdict failure 3."""
     from models._inputs import ModelInputMissing
+    from solvers import IntegrationFailure
+    from solvers.newton import NewtonFailure
+    from system.simulation import SimulationFailure
     from system.transient import run_transient_scenario
     try:
         report = run_transient_scenario(args.transient, args.condition, assumptions=args.assumptions or (),
                                         config_dir=args.config_dir, output_dir=args.output_dir)
-    except (ModelInputMissing, NotImplementedError, FileNotFoundError, KeyError, ValueError) as exc:
+    except (ModelInputMissing, NotImplementedError, FileNotFoundError, KeyError, ValueError, yaml.YAMLError) as exc:
         print(f"[{args.transient}] not run — missing input or implementation:", file=sys.stderr)
         print(exc, file=sys.stderr)
         return 2
+    except (SimulationFailure, NewtonFailure, IntegrationFailure, FloatingPointError) as exc:
+        print(f"[{args.transient}] numerical solve failed: {exc}", file=sys.stderr)
+        return 3
     j = report.judgement
     print(f"  judgement: {'PASS' if j['pass'] else 'FAIL'} (conservation {j['conservation_pass']}, "
           f"ranges {j['range_pass']}, acceptance {[k for k, v in j['acceptance'].items() if not v['pass']] or 'ok'})")
     vs = report.verification_status()
     print(f"  code_complete {vs['code_complete']}, data_validated {vs['data_validated']} "
           f"({len(vs['unvalidated_inputs_[가정]'])} [가정]/test_only input(s))")
-    return 0
+    return 0 if j['pass'] else 3
 
 
 def run_calibration_cli(args):
@@ -168,8 +174,8 @@ def main(argv=None):
         parser.error('--menu cannot be combined with --demo, --scenario, --transient or --calibrate')
     if args.scenario and args.demo:
         parser.error('--demo and --scenario are exclusive')
-    if args.transient and (args.scenario or args.demo or args.calibrate):
-        parser.error('--transient cannot be combined with --scenario, --demo or --calibrate')
+    if args.transient and (args.scenario or args.demo or args.calibrate or args.no_hold):
+        parser.error('--transient cannot be combined with --scenario, --demo, --calibrate or --no-hold')
     if args.calibrate and (args.demo or args.calibration):
         parser.error('--calibrate cannot be combined with --demo or --calibration')
     if not (args.scenario or args.calibrate or args.transient) and any((args.condition, args.config_dir, args.assumptions,

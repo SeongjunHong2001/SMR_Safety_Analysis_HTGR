@@ -77,7 +77,8 @@ class DASSL:
         self.jacobian_evaluations = 0
 
     def solve(self, residual, *, t_span, y0, ydot0=None, differential_mask=None,
-              jacobian=None, jacobian_sparsity=None, preflight=None, progress=None) -> IntegrationResult:
+              jacobian=None, jacobian_sparsity=None, preflight=None, progress=None,
+              stop_condition=None) -> IntegrationResult:
         """시작 시각에서 종료 시각까지 순방향 또는 역방향으로 적분하고 수용된 해를 반환한다.
 
         differential_mask가 있으면 미분 상태를 고정하고 대수 상태와 미분 상태의
@@ -90,7 +91,11 @@ class DASSL:
         preflight(t, y, ydot, cj=...)는 초기화 후 첫 스텝 전에 호출한다.
         progress(event)는 초기화·사전검사·수용·거절 시점의 스칼라 정보만 받는다.
         t는 수용된 시각이며 거절 시도는 attempted_t로 구분한다. 콜백은 풀이에 영향을 주지 않는다.
+        stop_condition(t, y, ydot)가 True이면 해당 수용점까지의 결과를 반환한다.
+        초기점은 호출하지 않으며, 상태·변화율은 읽기 전용으로 전달한다.
         """
+        if stop_condition is not None and not callable(stop_condition):
+            raise TypeError("stop_condition must be callable")
         t0, tf = (float(x) for x in t_span)
         if tf == t0 or not np.isfinite(tf - t0):
             raise ValueError("t_span must have distinct finite endpoints and a finite duration")
@@ -204,6 +209,12 @@ class DASSL:
                     history_states.insert(0, y_new)
                     del history_times[self.max_order + 2:]
                     del history_states[self.max_order + 2:]
+                    if stop_condition is not None:
+                        trial_y, trial_yp = y_new.view(), yp_new.view()
+                        trial_y.setflags(write=False)
+                        trial_yp.setflags(write=False)
+                        if stop_condition(t_new, trial_y, trial_yp):
+                            break
                     if t_new == tf:
                         break
                     same_order_steps += 1

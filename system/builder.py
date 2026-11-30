@@ -139,7 +139,7 @@ class ScenarioInputs:
 
     @property
     def basis_condition_name(self) -> str:
-        return self.base_name.split("/", 1)[1] if self.base_name else self.condition_name
+        return self.base_name.rsplit("/", 1)[1] if self.base_name else self.condition_name
 
 
 def _rel(path: Path) -> str:
@@ -206,7 +206,7 @@ def load_inputs(scenario="steady_state", condition=None, *, config_dir=None, ass
     base_cond = base_name = None
     if cond.get("initial_condition"):
         base_name = str(cond["initial_condition"])
-        b_scen, _, b_cond = base_name.partition("/")
+        b_scen, b_cond = base_name.rsplit("/", 1)
         b_path = resolve_scenario_path(b_scen, config_dir)
         b_conds = (_load_yaml(b_path).get("conditions") or {})
         if b_cond not in b_conds:
@@ -241,7 +241,7 @@ def load_inputs(scenario="steady_state", condition=None, *, config_dir=None, ass
             fingerprints.append((source, meta.get("input_fingerprint")))
             calibrated_junctions.update((data.get("geometry") or {}).get("junctions") or {})
             basis = (meta.get("basis") or {}).get("condition")
-            basis_cond = base_name.split("/", 1)[1] if base_name else condition
+            basis_cond = base_name.rsplit("/", 1)[1] if base_name else condition
             if basis is not None and basis != basis_cond:
                 raise ValueError(f"{source} was calibrated for condition '{basis}', not '{basis_cond}'")
         else:
@@ -1479,7 +1479,14 @@ def _make_composition(ctx, he, boundaries, comps, units, by_name):
         lp_key = by_name[units["core"].outlets[0]].downstream
         plen = ctx.plenum_of(lp_key)
         plen.mass_source = reaction.carbon_mass_rate
-        shape = ctx.parts["power"].shape
+        power_shape = ctx.parts["power"].shape
+        solid = ctx.parts["solid"]
+        shape = np.zeros(solid.grid_size)
+        for column in solid.columns:
+            fs, bs = solid.slices[(column.label, "fuel")], solid.slices[(column.label, "block")]
+            indices = np.arange(bs.start, bs.stop)[column.fuel]
+            shape[indices] = power_shape[fs]
+        shape /= shape.sum()
 
         def solid_sink(t, y, c):
             h_lp = float(c.get(y, plen.key("h_he")))
@@ -1488,12 +1495,20 @@ def _make_composition(ctx, he, boundaries, comps, units, by_name):
         comps["core"].solid_sources.append(solid_sink)
         ctx.balance.mass_sources["reaction_carbon_kg_s"] = lambda t, y: reaction.carbon_mass_rate(
             t, y, ctx.system().context)
+        # The storage diagnostic contains sensible energy only. Reaction heat
+        # transferred into chemical energy must therefore be an explicit sink.
+        ctx.balance.energy_sources["reaction_chemical_energy_W"] = lambda t, y: -reaction.heat_from_solid(
+            t, y, ctx.system().context)
         ctx.active["graphite_steam_reaction"] = {k: rx.get(k) for k in ("k0_mol_m2_s_Pa_n", "activation_energy_J_mol",
                                                                        "pressure_order", "effective_area_m2", "source")}
         ctx.parts["reaction"] = reaction
     comp = PrimaryComposition(he, inventory_fn=lambda t, y, c: total_helium_inventory(ctx.inventory, t, y, c),
                               sources=sources, steady=ctx.steady)
     ctx.parts["composition"] = comp
+    from models.plenum.stagnant import StagnantVolume
+    for volume in ctx.inventory:
+        if isinstance(volume, StagnantVolume):
+            volume.composition_rates = comp.rates
     ctx.active["composition"] = {"model": "global_well_mixed", "species": ["He", *TRACKED],
                                  "dilute_limit": he.dilute_limit, "species_data": he.source}
     ctx.model_assumptions.append("물 유입: 전역 균일 조성 근사 (국부 조성 차이 무시, 현열 엔탈피, He 수송 물성)")

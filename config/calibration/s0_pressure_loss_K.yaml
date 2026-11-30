@@ -9,10 +9,10 @@ meta:
     condition: system_loop
     targets: geometry.yaml pressure_loss_calibration.segments.*.design_Pa (PSID R19
       Table 5.3-5)
-  created_utc: '2026-11-30T13:15:29+00:00'
+  created_utc: '2026-11-30T14:14:17+00:00'
   code_version:
-    commit: 86a37c3f3b2ed7cf022c9adfd3bc4b718efeaab0
-    branch: feat/transient-models
+    commit: 50395b704a9f42780c089193a4eab915573b7e3a
+    branch: codex/pr17-conflicts-fixes
     dirty: true
   depends_on_assumptions: []
   input_fingerprint:

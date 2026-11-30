@@ -4,8 +4,8 @@
 질량만 계산한다 — 감압 시 정체 공간 He가 플레넘으로 빠져나가 보존 재고에 포함된다.
     질량    V ρ_p(p_sys, h_s) ṗ_sys − ṁ = 0           (ṁ: 정체 공간으로 들어가면 양수)
     유출    h_outflow − h_s = 0,  h_s = h(p_sys, T_s)
-    벽 열   U_s = M h_s − p V 수지에서 Q_w = s⁺(ṁ) (h_s − h_instream) − V ṗ_sys  → 보존 진단의 경계 열률 항
-           (들어온 He를 T_s로 맞추는 열 + 등온 팽창·압축 열. V ṗ = ṁ/ρ_p는 질량식에서)
+    벽 열   Q_w = s⁺(ṁ) (h_s − h_instream) + M ḣ_s − V ṗ_sys → 보존 진단 경계 항
+           순수 He에서는 ḣ_s = 0. 혼합 기체는 조성에 따른 h_s·ρ 변화를 모두 포함한다.
 등온 [가정]: 정체 공간 He는 큰 금속 면과 접해 있어 압력 변화 시간 척도(수십 초 이상)에서 벽 온도를 따른다고 본다.
            단열 팽창으로 두면 6.4 → 0.1 MPa 감압에서 He가 100 K 아래로 떨어져 물성 범위를 벗어난다.
 """
@@ -21,7 +21,7 @@ from physics import flow
 
 class StagnantVolume(Component):
     def __init__(self, name, properties, *, volume_m3, temperature_K, initial_p, m_scale=1.0, p_sys_key="p_sys",
-                 source=""):
+                 source="", composition_rates=None):
         if volume_m3 is None or temperature_K is None:
             raise ModelInputMissing(f"stagnant volume {name}: volume_m3 and temperature_K are required")
         self.name = name
@@ -32,6 +32,7 @@ class StagnantVolume(Component):
         self.m_scale = float(m_scale)
         self.p_sys_key = p_sys_key
         self.source = source
+        self.composition_rates = composition_rates
         if not self.V > 0:
             raise ValueError(f"stagnant volume {name}: volume must be > 0")
 
@@ -90,13 +91,28 @@ class StagnantVolume(Component):
     def wall_heat(self, t, y, context):
         """벽이 He에 준 열 [W] (보존 진단 경계 항, 계통 밖 구조체).
 
-        Q_w = s⁺(ṁ)(h_s − h_in) − V ṗ_sys, V ṗ_sys = ṁ/ρ_p (질량식, 조성 변화항은 무시).
+        Q_w = s⁺(ṁ)(h_s − h_in) + M dh_s/dt − V ṗ_sys.
+        For mixtures at fixed T_s, both h_s and density change with composition.
+        Species rates come from the same source balance as the composition DAE.
         """
         m = float(context.get(y, self._pk("m_dot")))
         inflow = float(flow.smooth_positive(m, 1e-6 * self.m_scale))
         p_sys = float(context.get(y, self.p_sys_key))
         h = self.h_s(t, y, context)
-        return inflow * (h - float(context.get(y, self._pk("h_instream")))) - m / float(self.properties.drho_dp(p_sys, h))
+        he = self.properties
+        rho_p = float(he.drho_dp(p_sys, h))
+        composition_density_rate = enthalpy_rate = 0.0
+        if hasattr(he, "drho_dw"):
+            wd = (np.zeros(len(he.keys)) if self.composition_rates is None
+                  else np.asarray(self.composition_rates(t, y, context), dtype=float))
+            R, _ = he._mix()
+            rho = float(he.density(p_sys, h))
+            composition_density_rate = -rho * float((he.R_i - he.he.R) @ wd) / R
+            cp_dot = float((he.cp_i - he.he.cp_const) @ wd)
+            enthalpy_rate = rho * self.V * cp_dot * (self._T(t) - he.T_ref)
+        p_dot = (m / self.V - composition_density_rate) / rho_p
+        return (inflow * (h - float(context.get(y, self._pk("h_instream"))))
+                + enthalpy_rate - self.V * p_dot)
 
     def outputs(self, t, y, context):
         return {self.key("mass_kg"): float(self.helium_inventory(t, y, context)[0]),

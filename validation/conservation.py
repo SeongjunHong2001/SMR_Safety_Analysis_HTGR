@@ -153,9 +153,8 @@ def transient_balance(built, t, ys, *, energy_scale_W=None, left_limits=None) ->
     """적분 이력의 전역 질량·에너지 수지 (사다리꼴 적분).
 
     질량   M(t) − M(0) − ∫ Σ ṁ_src dt,  에너지 [U_he + U_solid](t) − (0) − ∫ Σ Q_src dt
-    오차는 시간 적분·사다리꼴 근사·매끄러운 upwind 근사의 합이다. 에너지는 최대 경계 열전달률(최소 1 W) × 시간으로
-    정규화한다 (energy_scale_W로 바꿀 수 있다). 사건 재시작 점은 같은 시각이 두 번 나와 폭 0 구간이 되고,
-    left_limits {t: y(t⁻)}를 주면 그 앞 구간 끝값을 좌극한으로 쓴다 (점프를 앞 구간으로 번지게 하지 않음).
+    에너지는 최대 경계 열전달률(최소 1 W) × 시간 구간으로 정규화한다 (energy_scale_W로 변경 가능).
+    left_limits {t: y(t⁻)}를 주면 앞 구간의 끝 유속은 좌극한으로 계산한다.
     """
     t = np.asarray(t, dtype=float)
     M = np.array([helium_mass(built, ti, yi) for ti, yi in zip(t, ys)])
@@ -171,15 +170,18 @@ def transient_balance(built, t, ys, *, energy_scale_W=None, left_limits=None) ->
     mass_err = M - M[0] - _trapezoid(m_src, t, left_mass)
     energy_err = E - E[0] - _trapezoid(net, t, left_net)
     span = max(float(t[-1] - t[0]), 1e-30)
-    scale = (float(energy_scale_W) if energy_scale_W else
-             max(1.0, *(abs(v) for r in rates for k, v in r.items() if k != "net_W" and isinstance(v, float))))
+    boundary_scale = max((abs(float(v)) for r in rates
+                          for v in r.get("terms_W", {k: v for k, v in r.items() if k != "net_W"}).values()),
+                         default=1.0)
+    scale = float(energy_scale_W) if energy_scale_W else max(1.0, boundary_scale)
     e_ref = scale * span
     return {"M_he_kg": M, "U_total_J": E,
             "mass_error_rel_max": float(np.max(np.abs(mass_err)) / M[0]),
             "energy_error_rel_max": float(np.max(np.abs(energy_err)) / e_ref),
             "energy_error_rel_end": float(abs(energy_err[-1]) / e_ref),
-            "mass_error_kg": mass_err, "energy_error_J": energy_err, "energy_reference_J": e_ref,
+            "mass_error_kg": mass_err, "energy_error_J": energy_err,
             "mass_source_integral_kg": float(_trapezoid(m_src, t, left_mass)[-1]),
+            "energy_reference_J": e_ref,
             **species_balance(built, t, ys),
             "energy_source_integral_J": float(_trapezoid(net, t, left_net)[-1])}
 

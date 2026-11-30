@@ -168,6 +168,12 @@ class PrimaryComposition(Component):
         """원천의 총질량률 Σ_k S_k (He 원천 없음)."""
         return float(self.source_vector(t, y, context).sum())
 
+    def rates(self, t, y, context):
+        """Composition rates implied by the species balance, also used by diagnostics."""
+        w = np.array([float(context.get(y, key)) for key in self.props.keys])
+        S = self.source_vector(t, y, context)
+        return (S - w * S.sum()) / float(self.inventory_fn(t, y, context))
+
     def residual(self, t, y, ydot, context):
         w = np.array([float(context.get(y, k)) for k in self.props.keys])
         if self.steady:

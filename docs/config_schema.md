@@ -66,7 +66,8 @@ inputs:
 **400초에 즉시 낮추려면** `previous`와 `[0, 350000000]`, `[400, 280000000]` 두 점을 사용하고 유지 종료 시각을 400초로 둔다.
 
 출력은 `core.power`·`W`, 유량은 `main_circulator.mass_flow`·`kg/s`로 작성한다. 유량 입력은 폐루프 `system_loop`에서만 지원한다.
-유량 변화 예제는 `flow_table_linear.yaml`에 있다. 현재 방식은 이력을 직접 지정하며 센서에 따른 자동 제어는 지원하지 않는다.
+유량 변화 예제는 `flow_table_linear.yaml`에 있다. 이 `inputs` 형식은 이력을 직접 지정한다.
+측정값에 따른 PI 제어와 장치 보호 사건은 아래의 `transient` 경로에서 설정한다.
 
 표에는 두 점 이상을 적고 시간은 0부터 순서대로 증가시킨다. 첫 값은 초기조건과 같아야 하며 출력은 0 이상, 유량은 0보다 커야 한다.
 입력 시각은 계산 종료를 넘을 수 없다. 마지막 계단 변화는 종료 시각보다 앞에 둬야 그 뒤의 응답을 계산할 수 있다.
@@ -130,14 +131,6 @@ python main.py --scenario power_drop.yaml --condition system_loop --output-dir o
 `numerical_acceptance`는 초기상태·질량·에너지 등 수치 검사를 담는다. 미수행 항목이 있는지도 확인한다.
 파일이 생성됐어도 검사가 실패할 수 있으며, 모든 수행 항목이 `PASS`여도 실제 장치와의 일치까지 검증된 것은 아니다.
 
-## 과도 시나리오 키
-
-과도 조건(`initial_condition`, `overrides`, `events`, `end_time_s`)과 모델 선택 키(`reactor.power_mode`, `circulator.boundary_type`,
-`mlsv`, `sg_heat_sink.model_level: SG-R`, `rccs.model_level: RCCS-1`, `scs`, `shutdown_cooling_operating`, `break`, `relief_valve`,
-`water_ingress`, `heat_structure_treatment`, `rpv_model`, `bypass_model: calibrated_parallel`, `stagnant_volumes`,
-`pressure_closure.type: inventory`, `fluid_inertia`, `controllers`, `grid_refinement`, `solid_properties_mode`)는
-[모델·개발·검증 안내](model.md)의 과도 모델 절에 정리했다. 예시는 `config/scenarios/transient_cases.yaml`이다.
-
 ## 입력 오류가 날 때
 
 | 메시지·상황 | 확인할 곳 |
@@ -151,3 +144,36 @@ python main.py --scenario power_drop.yaml --condition system_loop --output-dir o
 파일 누락이나 입력 오류는 종료 코드 2, 풀이·판정 실패는 3으로 끝난다. 0은 수행한 검사 통과를 뜻한다.
 종료 코드 0인 경우에도 검사 수행 여부를 함께 확인한다.
 모델 가정은 [모델 안내](model.md)를 참고한다. 영문 Word 매뉴얼과 문서 생성 도구는 로컬 PC에서 별도로 관리한다.
+
+
+## 장치 사건과 물리 과도해석
+
+`config/scenarios/transient_cases.yaml`은 `solution.method: transient`를 사용하는 물리 모델 예제다.
+`initial_condition: steady_state/system_loop`로 정상 초기조건을 지정하고 `overrides`에 모델·경계 신호를 둔다.
+`events`는 해당 조건 안에 작성하며, 지정 시각의 사건과 출력 임계값을 통과할 때의 사건을 지원한다.
+
+```yaml
+conditions:
+  my_trip:
+    initial_condition: steady_state/system_loop
+    overrides:
+      circulator: {boundary_type: inertia, heat_model: shaft_power}
+    end_time_s: 20
+    events:
+      - {name: trip, time_s: 1.0, action: main_circulator.trip}
+```
+
+이 예는 전체 입력 파일이 아니다. `transient_cases.yaml`의 풀이 설정과 필요한 장치 입력을 함께 사용한다.
+조건 사건은 `{name: scram, trigger: {output: main_circulator.m_dot, below: 125.0}, delay_s: 0.5, action: core.power.scram}`처럼 적는다.
+스크램을 쓰려면 핵분열·붕괴열 분리 모델을 선택하고 점동특성·제어봉 입력을 제공해야 한다.
+보호 사건은 매 수용 스텝에서 검사하며, 교차 시각을 보간해 다시 적분한 뒤 사건을 적용한다.
+교차 시각의 정확도는 계산 간격과 허용오차에 영향을 받는다.
+
+장치 사건 예제는 CLI에서 `--transient <파일> --condition <조건>`으로 실행한다.
+메뉴에서는 기존 출력·유량 이력 시나리오를 실행하고, 저장된 장치 사건 결과도 조회할 수 있다.
+PI 제어, 물 유입 조성, SG-R, RCCS-1의 선택 키와 미확보 입력은 [모델 안내](model.md)에 있다.
+미확보 입력은 실행 전에 보고하며, `test_only_transient_inputs.yaml`은 코드 확인용 합성 값이다.
+실제 장치 자료를 대신하는 검증 데이터로 사용하지 않는다.
+
+`acceptance`에 등록되지 않은 계산량 이름이나 유한하지 않은 한계값을 쓰면 오류로 처리한다.
+최대값 판정과 범위 검사는 CSV 출력 간격과 관계없이 모든 수용 계산점을 사용한다.
