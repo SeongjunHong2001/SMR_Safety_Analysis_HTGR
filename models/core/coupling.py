@@ -1,6 +1,6 @@
-"""Role 3 노심 고체–유체 열 결합.
+"""노심 고체–유체 열 결합.
 
-``CoreCoupling`` 계약과 ``UnitCellCoreCoupling`` 구현. 같은 trial에서 경계마다 열률을 한 번만 계산해
+``CoreCoupling`` 규칙과 ``UnitCellCoreCoupling`` 구현. 같은 trial에서 경계마다 열전달률을 한 번만 계산해
 (Q_to_fluid, Q_from_solid)를 돌려준다 (합이 같음, Core가 검사).
 
 가열 기둥 유로 (average, hot)
@@ -13,7 +13,7 @@
       intra_core → 평균 연료 블록, inner_reflector + inner_control_rod → 내측 반사체,
       outer_control_rod + outer_reflector_row1·2 → 외측 반사체, permanent_reflector → 영구 반사체.
     Q = h A_w,share (T_solid − T_bypass), 벽온도 = 고체 노드 온도.
-열률 부호: 고체 → 유체 양수 (Q_to_fluid 양수, Q_from_solid 양수).
+열전달률 부호: 고체 → 유체 양수 (Q_to_fluid 양수, Q_from_solid 양수).
 """
 from __future__ import annotations
 

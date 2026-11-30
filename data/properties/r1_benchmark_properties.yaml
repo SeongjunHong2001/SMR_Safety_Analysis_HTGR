@@ -1,10 +1,10 @@
 # =====================================================================
 # OECD/NEA MHTGR-350 벤치마크 물성 (R1 = NEA/NSC/R(2017)4, Appendix IV)
 # =====================================================================
-# 원문 표의 식과 계수를 그대로 옮겼다 (Role 1, 2026-11-26). 쪽수는 PDF 쪽 번호.
+# 원문 표의 식과 계수를 그대로 옮겼다 (2026-11-26). 쪽수는 PDF 쪽 번호.
 # graphite.csv / helium.csv의 표 값은 이 파일의 식으로 계산한 것이다
 # (tests/inputs/test_property_data.py가 일치를 검사).
-# 물성 provider 구현과 적용 범위 검증은 담당 2(헬륨)·3(흑연·연료)이 맡는다.
+# 물성 구현은 physics/properties.py와 physics/heat_transfer/solid_properties.py에 있다.
 # 단위 SI, 온도 T [K], 압력 P [Pa].
 # 숫자 주의: PyYAML은 지수 부호 없는 표기(1e5)를 문자열로 읽으므로 1.0e+5처럼 쓴다.
 # =====================================================================
@@ -138,7 +138,7 @@ thermal_insulation:                      # Kaowool, cross duct·UPTPS
 #   Table AIV.6 (PyC·버퍼 cp = H-451), AIV.7 (기지 흑연 1740 kg/m³, cp = H-451), AIV.8 (SiC cp 식),
 #   AIV-10·12 (UC0.5O1.5 커널은 UO2 물성: Fink 식, C2(B) = 8.463e-3 (1 + 0.011 B))
 #   ρ_eff = α Σ f_i ρ_i + (1 − α) ρ_m,   cp_eff = [α Σ f_i ρ_i cp_i + (1 − α) ρ_m cp_m] / ρ_eff
-#   f_i: TRISO 입자 체적 중 층 i 비율 (Table I.4 반지름으로 계산). 2026-11-30 옮김 (담당 5, 원문 대조 필요)
+#   f_i: TRISO 입자 체적 중 층 i 비율 (Table I.4 반지름으로 계산). 2026-11-30 옮김 (원문 대조 필요)
 # ---------------------------------------------------------------------
 fuel_compact_effective:
   source: "R1 Table I.4, AIV-2, AIV-3, Table AIV.6–AIV.8, AIV-12"
@@ -176,8 +176,8 @@ fixed_properties_ex2ab:
     pressure_vessel: 40.0
     coolant: 0.41
     air: 0.068
-  emissivity: 0.85                       # 고체 공통. RCCS 열침원은 0.8
+  emissivity: 0.85                       # 고체 공통. RCCS heat sink는 0.8
 
-# 이 파일에 옮기지 않은 R1 물성 (담당 3이 필요 시 원문에서 확인):
+# 이 파일에 옮기지 않은 R1 물성 (필요 시 원문에서 확인):
 #   TRISO·콤팩트 유효 물성 AIV-2·3, 단위격자 AIV-4, PyC·다공성 탄소 AIV-7 (Table AIV.6),
 #   콤팩트 기지 흑연 AIV-8 (Table AIV.7), SiC AIV-9 (Table AIV.8), UO2 커널 AIV-10~13, 공기 AIV-19 (Table AIV.14)

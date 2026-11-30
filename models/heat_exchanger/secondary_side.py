@@ -1,13 +1,13 @@
-"""Role 4 SG 2차측.
+"""SG 2차측.
 
-``SecondarySide`` 계약과 SG-0용 ``FixedTemperatureWaterSink``.
+``SecondarySide`` 규칙과 SG-0용 ``FixedTemperatureWaterSink``.
 
 SG-0 ([제안] 2026-11-26, operation.yaml ``boundaries.sg_heat_sink``)
     2차측 = 일정량·일정 온도의 액체 물 (상변화·2차측 유동 없음). He 셀 i의 제거열 Q_i = U A_i (T_He,i − T_물).
     물 포트가 없고(ports 빈 dict), 상태는 U 보정 모드에서만 하나다:
-        U 보정 (정상 초기화)  ``{name}.U_overall`` (algebraic, W/(m²·K))와 잔차 T_He,출구 − T_목표 = 0
-        U 고정 (과도)          상태·잔차 없음, U = 보정값
-    받은 열률(heat_rate = 제거열)은 출력 ``{name}.Q_removed``로 기록한다 (상위 HeatExchanger가 넘긴 값을 그대로 합산).
+        U 보정 (정상 초기화)  ``{name}.U_overall`` (algebraic, W/(m²·K))와 residual T_He,출구 − T_목표 = 0
+        U 고정 (과도)          상태·residual 없음, U = 보정값
+    받은 열전달률(heat_rate = 제거열)은 출력 ``{name}.Q_removed``로 기록한다 (상위 HeatExchanger가 넘긴 값을 그대로 합산).
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ class SecondarySide(Protocol):
 
 
 class FixedTemperatureWaterSink:
-    """SG-0 열침원 (``SecondarySide`` 구현)."""
+    """SG-0 heat sink (``SecondarySide`` 구현)."""
 
     def __init__(self, sink_config, *, helium_side, U=None, calibrate_outlet_K=None, U_initial=None,
                  name="sg.secondary"):
@@ -51,6 +51,13 @@ class FixedTemperatureWaterSink:
         est = sink_config.get("overall_U_estimate_W_m2K")
         self.U0 = float(U_initial if U_initial is not None else (est if est is not None else 400.0))
         self.water_mass = sink_config.get("water_mass_kg")
+        if not np.isfinite(self.T_water) or self.T_water <= 0:
+            raise ValueError("SG-0 water_temperature_K must be positive and finite")
+        for label, value in (("U", self.U_fixed), ("U_initial", self.U0)):
+            if value is not None and (not np.isfinite(value) or value <= 0):
+                raise ValueError(f"SG-0 {label} must be positive and finite")
+        if self.target is not None and (not np.isfinite(self.target) or self.target <= self.T_water):
+            raise ValueError("SG-0 calibrated outlet must be finite and hotter than the water sink")
 
     @property
     def calibrating(self):
@@ -61,7 +68,10 @@ class FixedTemperatureWaterSink:
         return f"{self.name}.U_overall"
 
     def U(self, y, context):
-        return float(context.get(y, self.U_key)) if self.calibrating else self.U_fixed
+        value = float(context.get(y, self.U_key)) if self.calibrating else self.U_fixed
+        if not np.isfinite(value) or value <= 0:
+            raise FloatingPointError("SG-0 overall U must be positive and finite")
+        return value
 
     def register(self, registry):
         if self.calibrating:

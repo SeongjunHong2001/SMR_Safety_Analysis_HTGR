@@ -1,10 +1,10 @@
-"""SCS 열교환기 SCHE (Role 4): He 배관 셀 ↔ 냉각수 대향류 UA 모델.
+"""SCS 열교환기 SCHE: He 배관 셀 ↔ 냉각수 대향류 UA 모델.
 
 He 측은 SCS 경로의 Piping(노드 400, SCHE shell)이고, 이 Component는 물 측 셀 온도와 열률을 가진다.
     Q_i = UA_i (T_He,i − T_w,m,i),   T_w,m,i = ½ (T_w,in,i + T_w,out,i)                 He → 물 [W]
     ṁ_w c_p,w (T_w,out,i − T_w,in,i) − Q_i = 0                                      물 셀 에너지 (대향류: 물은 He 출구 쪽에서 들어온다)
     UA_i = UA_design · a_i · (|ṁ_He|_s / ṁ_He,design)^n                             a_i: 셀 열전달면적 비 (합 1)
-양쪽 열수지: He 셀이 잃는 열 = 물 셀이 받는 열 (ThermalLink sche.to_a = −Q, 물 측은 이 Component 잔차에 같은 Q).
+양쪽 열수지: He 셀이 잃는 열 = 물 셀이 받는 열 (ThermalLink sche.to_a = −Q, 물 측은 이 Component residual에 같은 Q).
 금속 축열: 관 금속 열용량은 무시한다 [가정, 문서화] (2.25Cr-1Mo 물성 미확보, geometry materials 2.25Cr-1Mo null).
 설계점 UA [계산] R19 Table 5.4-7: Q 23.7 MW, He 892.15 → 497.15 K, 물 316.15 → 505.15 K 대향류 LMTD → UA = Q/LMTD.
 경계: 냉각수 입구 온도 T_w,in(t), 유량 ṁ_w(t) 신호 (operation.yaml boundaries.scs_water).

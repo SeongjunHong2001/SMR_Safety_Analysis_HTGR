@@ -1,12 +1,12 @@
-"""배관 1D 질량·운동량·에너지 보존 (Role 2).
+"""배관 1D 질량·운동량·에너지 보존.
 
-팀 보고서 [2] 파트 B §3의 1D FVM 잔차(physics.flow)와 파트 C·D의 압력손실(physics.pressure_loss)을 쓰는
+팀 보고서 [2] 파트 B §3의 1D FVM residual(physics.flow)와 파트 C·D의 압력손실(physics.pressure_loss)을 쓰는
 두 포트 배관 Component다. 덕트, riser, 환형부처럼 단면이 일정한 유로를 N셀로 나눈다.
 
 상태 (``{name}`` = Component 이름)
     {name}.h_he (N,) differential, {name}.p_fluid_cell (N,) algebraic, {name}.m_dot_fluid_face (N+1,) algebraic
     {name}.helium_inlet.{p, m_dot, h_outflow, h_instream}, {name}.helium_outlet.{...} (스칼라 algebraic)
-잔차
+residual
     질량 N, 에너지 N, 운동량 N+1, 포트 4 (입구 유량 = 면 0, 입구 유출 h = 셀 0, 출구 유량 = −면 N, 출구 유출 h = 셀 N−1).
     포트의 나머지 식(압력 같음, 유입 stream)은 StreamJunction이 준다.
 경계 면
@@ -59,7 +59,8 @@ class Piping(Component):
         if c.get("z_faces_m") is not None:
             # 비균일 수직 셀: 셀 경계 고도 배열 (예: SG He 측 heat_exchanger.helium_side.elevation_profile_m)
             z = np.asarray(c["z_faces_m"], dtype=float)
-            if z.ndim != 1 or z.size < 2 or np.any(np.diff(z) == 0):
+            if (z.ndim != 1 or z.size < 2 or not np.all(np.isfinite(z))
+                    or not (np.all(np.diff(z) > 0) or np.all(np.diff(z) < 0))):
                 raise ValueError(f"{where}.z_faces_m must be a strictly monotone 1-D array")
             n = z.size - 1
             self.dz = np.abs(np.diff(z))
@@ -83,13 +84,15 @@ class Piping(Component):
         self.V = self.A * self.dz
         self.roughness = float(c.get("roughness_m", 0.0) or 0.0)
         shape = c.get("shape", "circular")
+        if shape not in ("circular", "parallel_plates"):
+            raise ValueError(f"{where}.shape must be circular or parallel_plates")
         self.phi_s = pl.PHI_S_CIRCULAR if shape == "circular" else pl.PHI_S_PARALLEL_PLATES
         if self.initial is None:
             raise ValueError(f"Piping '{self.name}' requires initial=dict(m_dot, T, p)")
         for key in ("m_dot", "T", "p"):
             if key not in self.initial:
                 raise ValueError(f"Piping '{self.name}': initial[{key!r}] is required")
-        # 잔차·상태 척도용 공칭 유량. 초기 유량이 0인 분기(SCS 대기)는 initial['m_nominal']로 설계 유량을 준다
+        # residual·상태 척도용 공칭 유량. 초기 유량이 0인 분기(SCS 대기)는 initial['m_nominal']로 설계 유량을 준다
         self.m_nominal = float(self.initial.get("m_nominal", max(abs(self.initial["m_dot"]), 1e-6)))
         self.m_eps = pl.mdot_epsilon(self.m_nominal, self.eps_mdot_rel)
         self._ready = True
@@ -126,7 +129,7 @@ class Piping(Component):
                                       self._pk(port, "h_instream"), medium="helium")
                 for port in ("helium_inlet", "helium_outlet")}
 
-    # -------------------------------------------------------------- 잔차
+    # -------------------------------------------------------------- residual
     def _state(self, y, ydot, context):
         he = self.properties
         p_sys = float(context.get(y, self.p_sys_key))
@@ -155,7 +158,7 @@ class Piping(Component):
         return self.residual_with_heat(t, y, ydot, context, self.wall_heat(t, y, context))
 
     def residual_with_heat(self, t, y, ydot, context, q):
-        """벽 열 q (N,) W를 직접 받는 잔차 (SG He 측처럼 상위 조립기가 열률을 넘길 때)."""
+        """벽 열 q (N,) W를 직접 받는 residual (SG He 측처럼 상위 조립기가 열전달률을 넘길 때)."""
         self._require_ready()
         q = np.asarray(q, dtype=float)
         if q.shape != (self.n,):
@@ -198,9 +201,9 @@ class Piping(Component):
         return float(np.sum(self.dz / self.A))
 
     def face_pressure_terms(self, t, y, context):
-        """현재 trial의 면별 운동량 압력 항 [Pa] (N+1,): acc·fric·form·grav (잔차와 같은 계산).
+        """현재 trial의 면별 운동량 압력 항 [Pa] (N+1,): acc·fric·form·grav (residual과 같은 계산).
 
-        비가역 손실 = fric + form. 압력손실 K 보정·진단용이며 잔차에 영향이 없다. m(면 유량), rho·A(셀)도 함께 준다.
+        비가역 손실 = fric + form. 압력손실 K 보정·진단용이며 residual에 영향이 없다. m(면 유량), rho·A(셀)도 함께 준다.
         """
         self._require_ready()
         s = self._state(y, np.zeros_like(y), context)

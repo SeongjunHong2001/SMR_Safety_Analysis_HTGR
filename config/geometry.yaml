@@ -1,8 +1,8 @@
 # =====================================================================
-# MHTGR-350 계통 형상 입력 (Role 1)
+# MHTGR-350 계통 형상 입력
 # =====================================================================
 # 출처: 「SMR 안전해석 · HTGR 시스템 코드 개발 초기 조사 [1] 기준 설계와
-#   계통 구성 조사 보고서」 판 1.0, 담당 1, 2026-11-26 (이하 '보고서').
+#   계통 구성 조사 보고서」 판 1.0, 2026-11-26 (이하 '보고서').
 #   SG·순환기 고도(M08)는 판 1.1 §3.4 (HTGR_기준설계와_계통구성[1]_M08보완.docx).
 #   R 번호는 보고서 9장 참고문헌이다. 노심·반사체는 R1(OECD/NEA 벤치마크
 #   NEA/NSC/R(2017)4), 노심 밖 1차계통은 R19·R8·R22(PSID 등 원설계)를 따른다.
@@ -33,7 +33,7 @@ meta:
   array_order: rated_flow_direction
 
 # ---------------------------------------------------------------------
-# 노심 (Core Composite: fluid=Role 2, solid/power/coupling=Role 3)
+# 노심 (Core: fluid, solid, power, coupling)
 # ---------------------------------------------------------------------
 core:
   # ----- 기존 스키마 키 (docs/config_schema.md) -----
@@ -49,7 +49,7 @@ core:
   #   layer 13 = ½블록 (11.8480 → 12.2445, Δz 39.65 cm, 활성노심 바로 위).
   #   2.9268은 R1 Fig. I.10·Table I.9 블록 높이 기준이다. Fig. II.7 보고 메시는 2.9261 (0.7 mm 차).
 
-  # cell (17,) 영역. fuel 10셀이 출력 q(z)을 받는다 (Role 3).
+  # cell (17,) 영역. fuel 10셀이 출력 q(z)을 받는다.
   cell_region: [core_restraint_element, upper_reflector_block, upper_reflector_half_block,
                 fuel, fuel, fuel, fuel, fuel, fuel, fuel, fuel, fuel, fuel,
                 lower_reflector, lower_transition_reflector, flow_distribution_block,
@@ -104,7 +104,7 @@ core:
                                   0.0157, 0.0157, 0.0157, 0.0157, 0.0157, 0.068, 0.067, 0.116]
     hot:
       node_id: 210
-      fuel_columns: 1            # [가정] 최고 출력 표준 기둥 1개. 출력첨두계수는 Role 3
+      fuel_columns: 1            # [가정] 최고 출력 표준 기둥 1개. 현재 출력첨두계수 1.0
       flow_area_m2: 0.02096      # [계산] 표준 블록 1개의 냉각 유로면적
       hydraulic_diameter_m: 0.0157
       volume_m3: 0.2423          # [계산] Σ 셀 면적 × 셀 길이 (보고서 노드표 0.241)
@@ -116,7 +116,7 @@ core:
     bypass:
       node_id: 220
       flow_area_m2: 0.5118       # [계산] 상부 13셀 값. 아래 bypass_composition 합 (보고서 [1] 0.51 재현)
-      # 수력직경 = 4 × 면적 / 젖은 둘레 (병렬 유로 합). 결합(Role 3)의 젖은 면적 4A/D_h·Δz가 실제 둘레와 같아진다 [계산]
+      # 수력직경 = 4 × 면적 / 젖은 둘레 (병렬 유로 합). 결합의 젖은 면적 4A/D_h·Δz가 실제 둘레와 같아진다 [계산]
       hydraulic_diameter_m: 0.00818      # [계산] 상부 13셀 (z 3.9181 위)
       shape: parallel_plates             # [계산] 젖은 둘레의 96 %(하부 99 %)가 평행 간극 → 층류 f·Re 96, Nu 8.235
       hydraulic_diameter_candidates_m:
@@ -241,10 +241,10 @@ plant_elevations:
   sg_subassembly_bottom_z_m: -14.7   # [계산] 출구 cone 하단, SGS 상단에서 17.7 m (58.1 ft)
   # 열중심 (식 6b): z_SG = f·z_FSH + (1 − f)·z_EES, Δz_th = z_core − z_SG
   thermal_centers:
-    core_z_m: 7.88                # [계산] 활성노심 기하 중심. 출력분포 가중값은 담당 3 결과로 교체
+    core_z_m: 7.88                # [계산] 활성노심 기하 중심. 비균일 출력은 가중 중심으로 교체
     fsh_center_z_m: -1.90
     ees_center_z_m: -8.09
-    fsh_duty_fraction: 0.07       # [가정] 하한. 증기 17.3 MPa, 482 → 541 °C 엔탈피 증가 / 총 열부하
+    fsh_duty_fraction: 0.07       # [가정] 하한. 증기 17.3 MPa, 482 → 541 °C enthalpy 증가 / 총 열부하
     sg_z_m: -7.66                 # [가정] EES 안 축방향 열부하 균일. EES만 쓰면 −8.09
     delta_z_m: 15.5               # [계산] EES만 쓰면 16.0, f = 0.10이면 15.4
   # 남은 불확실성: 순환기 압축기 날개 고도(장착면 8.2 사용), FSH/EES 열부하 비율,
@@ -415,7 +415,7 @@ flow_network:
   # 110·300·330·340·350 노드, 흑연 기공에 있다 (M10).
   # 2026-11-27 (#31): SG 용기 내부를 R19 치수로 나눔 — 300 44.29, SG He 측 70.29(번들 공극률), 330 70.26,
   #   340 51.59, 상부 영역 48.85 (110·350). 합 285.3 m³ (용기 내부 323.7 − 관·shroud 등 ≈ 38).
-  #   정격 정상해 재고량은 docs/handoffs/role1.md M10 절.
+  #   정격 정상해 재고량은 docs/model.md의 형상 근거와 재고량.
 
   # SG 용기 상부 영역: SGS 상단(plane N, z 2.98) → 순환기 장착면(z 8.2). 순환기 토출 플레넘(지점 1, 110)이
   # 가운데 세로 입구 덕트(지점 12–13, 350, MLSV 포함)를 둘러싼다 (R19 Fig. 5.3-4). 340 상승부는 플레넘 바닥 아래에서
@@ -426,7 +426,7 @@ flow_network:
     split_m3: {mc_discharge_plenum: 46.25, mc_inlet_mlsv: 2.60}   # [도면해석] Fig. 5.3-4 (#32)
 
 # ---------------------------------------------------------------------
-# 증기발생기 (HeatExchanger Composite, Role 4) — PSID Amd.3–6, R19 Table 5.3-8
+# 증기발생기 (HeatExchanger Composite) — PSID Amd.3–6, R19 Table 5.3-8
 #   수직 헬리컬 코일 관류식. He는 shell 측 하향(FSH → EES), 물·증기는 관내 상향.
 # ---------------------------------------------------------------------
 heat_exchanger:
@@ -515,7 +515,7 @@ heat_exchanger:
     z_top_m: 8.2                         # [계산] 상부헤드 = 순환기 장착면, 바닥 + 용기 길이 26.4 m
 
 # ---------------------------------------------------------------------
-# 주순환기 (Compressor, Role 2)
+# 주순환기 (Compressor)
 # ---------------------------------------------------------------------
 compressor:
   location: main_circulator      # 기존 스키마 키. flow_network.nodes 인스턴스 ID (노드 100)
@@ -554,7 +554,7 @@ junctions:
   J23: {from: 420, to: 130, z_to_m: null}     # SLSV → RV 하부 토출. z_to_m: 130 쪽 포트 고도 [미확보]
   J90: {from: 900, to: 500}       # 급수 유입
   J91: {from: 500, to: 910}       # 주증기 유출
-  # 모든 연결부의 K_form은 미정(null). 아래 보정 목표로 Role 2가 산정한다.
+  # 모든 연결부의 K_form은 미정(null). 아래 목표로 system/calibration.py에서 보정한다.
 
 # PSID 정격 압력손실 배분 (R19 Table 5.3-5) [원문] — K 보정 목표, Pa
 #   K_j = 2ρ_j(Δp_target,j − Δp_fric,j)/G_j² (보고서 식 7)
@@ -582,31 +582,31 @@ pressure_loss_calibration:
 # ---------------------------------------------------------------------
 heat_structures:
   HS-01: {name: 연료블록(평균), material: [H-451, fuel_compact], inner: 200, outer: [HS-03, HS-04],
-          geometry: "단위격자(냉각공 1 + 연료공 2), 10 축셀", owner: 3}
+          geometry: "단위격자(냉각공 1 + 연료공 2), 10 축셀"}
   HS-02: {name: 고온 연료블록, material: [H-451, fuel_compact], inner: 210, outer: null,
-          geometry: "1 기둥, 10 축셀, 출력첨두계수 적용", owner: 3}
-  HS-03: {name: 내측 반사체, material: H-451, r_m: [0.0, 0.824], inner: 220, outer: HS-01, owner: 3}
-  HS-04: {name: 외측 교체반사체, material: H-451, r_m: [1.743, 2.413], inner: 220, outer: HS-05, owner: 3}
+          geometry: "1 기둥, 10 축셀, 출력첨두계수 적용"}
+  HS-03: {name: 내측 반사체, material: H-451, r_m: [0.0, 0.824], inner: 220, outer: HS-01}
+  HS-04: {name: 외측 교체반사체, material: H-451, r_m: [1.743, 2.413], inner: 220, outer: HS-05}
   HS-05: {name: 영구반사체, material: graphite_2020, r_m: [2.413, 2.970], inner: 220, outer: HS-06,
-          gap_to_outer_m: 0.0035, owner: 3}
+          gap_to_outer_m: 0.0035}
   HS-06: {name: 노심배럴, material: Alloy_800H, r_m: [2.973, 3.049], z_m: [1.04, 13.59],
-          inner: HS-05, outer: 140, owner: "3/4"}
+          inner: HS-05, outer: 140}
   HS-07: {name: RPV 측벽, material: SA533B_Cl1, r_m: [3.275, 3.408],
-          inner: stagnant_gap, outer: 930, owner: 4}   # 외측: RCCS 복사 + 자연대류
+          inner: stagnant_gap, outer: 930}   # 외측: RCCS 복사 + 자연대류
   HS-08: {name: 축방향 반사체·CRE·포스트 블록, material: [H-451, graphite_2020, Alloy_800H],
-          z_m: [[1.94, 3.92], [11.85, 13.43]], inner: [200, 210, 220], outer: null, owner: 3}
+          z_m: [[1.94, 3.92], [11.85, 13.43]], inner: [200, 210, 220], outer: null}
   HS-09: {name: MCSS·세라믹 타일·RPV 하부헤드, material: [Alloy_800H, ceramic, SA533B_Cl1],
-          z_m: [0.0, 1.04], inner: 130, outer: [230, cavity], owner: 4}   # 층 두께 M05
+          z_m: [0.0, 1.04], inner: 130, outer: [230, cavity]}   # 층 두께 M05
   HS-10: {name: UPTPS·RPV 상부헤드, material: [Alloy_800H, SA533B_Cl1], z_m: [16.18, 17.46],
-          inner: 150, outer: 930, owner: 4}
+          inner: 150, outer: 930}
   HS-11: {name: Hot duct 벽·단열층, material: [Alloy_800H, fiber_insulation], r_m: [0.597, 0.673],
-          inner: 240, outer: 120, owner: "2/4"}   # R8: 외경 1.37 m, 벽 13 mm, 단열 76 mm
+          inner: 240, outer: 120}   # R8: 외경 1.37 m, 벽 13 mm, 단열 76 mm
   HS-12: {name: SG 전열관, material: [2.25Cr-1Mo, Alloy_800H], inner: [310, 320], outer: 500,
-          geometry: "heat_exchanger.tubes 참조", owner: 4}
+          geometry: "heat_exchanger.tubes 참조"}
   HS-13: {name: SG 용기, material: SA533B_Cl1, inner: 340, outer: sg_cavity,
-          geometry: "heat_exchanger.vessel 참조", owner: 4}
+          geometry: "heat_exchanger.vessel 참조"}
   HS-14: {name: SCHE 관, material: 2.25Cr-1Mo, inner: 400, outer: 920,
-          geometry: "scs.sche_tubes 참조", owner: 4}
+          geometry: "scs.sche_tubes 참조"}
 
 # ---------------------------------------------------------------------
 # 열구조체 모델 입력 (models/heat_structure) — 층은 안쪽(유체 1) → 바깥쪽 순서. null = 미확보
@@ -656,7 +656,7 @@ heat_structure_models:
     outer: {adiabatic: null}          # [미확보] SG 공동 경계 (단열 여부 자료 없음) — 시나리오에서 이유와 함께 선택
 
 # ---------------------------------------------------------------------
-# 원자로공동냉각계통 (RCCS, Role 4)
+# 원자로공동냉각계통 (RCCS)
 # ---------------------------------------------------------------------
 rccs:
   # RCCS-0: 고정 온도 경계 (1차 구현). 경계 온도 30 °C는 시나리오 입력
@@ -763,5 +763,5 @@ materials:
                      conductivity: temperature_dependent}    # MCSS 위 세라믹 타일 (Ceraform 1000)
   fiber_insulation: {density_kg_m3: 128, cp_J_kgK: 1130, emissivity: 0.85, source: "R1 Table AIV.11",
                      conductivity: temperature_dependent}    # cross duct·UPTPS 단열재 (Kaowool)
-  fuel_compact:     {density_kg_m3: null, conductivity_W_mK: null, cp_J_kgK: null, source: null}   # Role 3
+  fuel_compact:     {density_kg_m3: null, conductivity_W_mK: null, cp_J_kgK: null, source: null}
   surface_roughness_m: 0.0          # [원문] R1 §I.8.1 매끈한 관 가정

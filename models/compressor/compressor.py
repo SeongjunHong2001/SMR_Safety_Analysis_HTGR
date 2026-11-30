@@ -1,4 +1,4 @@
-"""Compressor(주순환기·SCS 순환기) 압력상승, 회전자 관성, 헬륨 가열 (Role 2).
+"""Compressor(주순환기·SCS 순환기) 압력상승, 회전자 관성, 헬륨 가열.
 
 체적 없는 두 포트 장치. 포트는 ``helium_inlet``(흡입), ``helium_outlet``(토출)이다.
 
@@ -17,7 +17,7 @@
     "shaft_power"       Q = 축동력 P_shaft: 관성 모드는 τ_fluid ω, 그 밖은 ΔP V̇ / η_r. 압축기 손실(1 − η)과
                         하류 마찰 소산(ΔP V̇)이 모두 He에 열로 남는다고 보고 축동력 전체를 순환기 위치에 넣는다 [가정: 저마하수
                         에너지식에는 마찰 소산항이 없으므로 위치만 다르고 총량은 같다]. 전동기 손실은 He 밖.
-잔차
+residual
     질량 ṁ_in + ṁ_out = 0, 운동량 p_out − p_in − ΔP = 0, 유출 엔탈피 2개 (유동 방향 가중 w로 Δh 배분),
     모드별: prescribed_flow → ṁ − ṁ_set, performance 정상 보정 → ṁ − ṁ_set, coastdown_inertia → 토크 식
     (정상: τ_drive0 − τ_fluid − c ω = 0과 ṁ − ṁ_set 또는 ω − ω_given; 과도: I ω̇ − (...) = 0).
@@ -268,7 +268,7 @@ class Compressor(Component):
             d = 0.0
         return float(self.calibrated["drive_torque0"]) * d
 
-    # -------------------------------------------------------------- 잔차
+    # -------------------------------------------------------------- residual
     def residual(self, t, y, ydot, context):
         self._check()
         g = lambda key: float(context.get(y, key))  # noqa: E731

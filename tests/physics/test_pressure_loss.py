@@ -1,4 +1,4 @@
-"""Role 2 압력손실 항 (physics/pressure_loss.py) 단독 시험.
+"""압력손실 항 (physics/pressure_loss.py) 단독 시험.
 
 팀 보고서 [2] 파트 C §2·§5의 검산값(Churchill f, 거칠기 민감도, 표준 대형 냉각채널 압력강하 분해) 재현,
 층류 극한·부호·연속성·입력 처리를 확인한다. 실제 HTGR 수력 정확도 시험은 아니다.

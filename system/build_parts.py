@@ -1,4 +1,4 @@
-"""builder 장치 생성 함수 (Role 5). system/builder.py의 build_system이 부른다.
+"""builder 장치 생성 함수. system/builder.py의 build_system이 부른다.
 
 각 함수는 조건(conditions.<c>)의 모드 선택을 읽어 장치를 만들고, 정상(steady)·과도(transient) 차이를 처리한다.
 선택 가능한 모드는 builder.MODE_CHOICES에 모았고, 미확보 입력은 check_inputs가 실행 전에 한꺼번에 보고한다.
@@ -150,7 +150,8 @@ def _performance(ctx, comp_cfg, m):
                                 efficiency=float(comp_cfg["rated_efficiency"]))
 
 
-def make_main_circulator(ctx, key, ini, m):
+def make_main_circulator(ctx, key, ini, m, *, m_dot_set=None):
+    """주순환기. ``m_dot_set``(t → kg/s, 사건 실행기의 control_inputs)이 있으면 유량 지정 모드의 유량 신호로 쓴다."""
     cond, op = ctx.cond, ctx.op
     circ = cond.get("circulator") or {}
     btype = circ.get("boundary_type", "prescribed_mass_flow")
@@ -159,7 +160,14 @@ def make_main_circulator(ctx, key, ini, m):
     common = dict(name=key, m_rated=m, initial=ini, heat_model=heat_model,
                   efficiency=comp_cfg.get("rated_efficiency"), steady=ctx.steady)
     if btype == "prescribed_mass_flow":
-        m_set = signal(ctx, circ.get("mass_flow_signal"), f"{key}.mass_flow", default=float(circ["mass_flow_kg_s"]))
+        if m_dot_set is not None and circ.get("mass_flow_signal") is not None:
+            raise ValueError(f"{ctx.where}.circulator.mass_flow_signal conflicts with control_inputs.main_circulator.mass_flow")
+        if m_dot_set is not None:
+            m_set = m_dot_set                                  # 사건 실행기 입력 (t → kg/s)
+        elif circ.get("mass_flow_signal") is not None:
+            m_set = signal(ctx, circ["mass_flow_signal"], f"{key}.mass_flow")
+        else:
+            m_set = float(circ["mass_flow_kg_s"])              # 상수 지정 유량 (S0와 같은 float)
         comp = Compressor(comp_cfg, ctx.he, mode="prescribed_flow", m_dot_set=m_set, **common)
     elif btype == "speed":
         perf = _performance(ctx, comp_cfg, m)
@@ -184,6 +192,9 @@ def make_main_circulator(ctx, key, ini, m):
                           m_dot_set=None if given is not None else m, calibrated=cal, **common)
     else:
         raise ValueError(f"{ctx.where}.circulator.boundary_type must be prescribed_mass_flow, speed or inertia")
+    if m_dot_set is not None and btype != "prescribed_mass_flow":
+        raise ValueError(f"control_inputs.main_circulator.mass_flow needs circulator.boundary_type prescribed_mass_flow "
+                         f"(got {btype})")
     ctx.actions[f"{key}.trip"] = comp.trip
     ctx.steady_sources.append(comp)
     ctx.active[key] = {"mode": comp.mode, "boundary_type": btype, "heat_model": heat_model}

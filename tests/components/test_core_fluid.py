@@ -1,8 +1,7 @@
-"""Role 2 노심 유체 (models/core/fluid.py) 단독 시험.
+"""노심 유체 (models/core/fluid.py) 단독 시험.
 
 실제 geometry.yaml과 R1 헬륨 물성으로 병렬 유로 노심 유체를 조립하고, 시험 전용 경계(포트 조건·p_sys)와
-지정 열률로 정상해·과도·역류를 푼다. 고체·결합(Role 3)과 플레넘(Role 2 후속)은 아직 없으므로
-경계 Component는 이 시험에서만 쓴다. 실제 HTGR 정상상태 결과가 아니다.
+지정 열전달률로 정상해·과도·역류를 푼다. 고체·플레넘 대신 시험 전용 경계 Component를 쓴다. 실제 HTGR 정상상태 결과가 아니다.
 """
 import copy
 from pathlib import Path
@@ -25,14 +24,13 @@ ROOT = Path(__file__).resolve().parents[2]
 HE = make_helium_properties()
 GEO = yaml.safe_load((ROOT / "config/geometry.yaml").open(encoding="utf-8"))
 OP = yaml.safe_load((ROOT / "config/operation.yaml").open(encoding="utf-8"))
-# [시험 가정] 우회 유로 수력직경은 geometry에서 미정(null)이라 블록 간극 후보 4 mm 평행평판으로 둔다.
 # 우회 유로 D_h·shape는 geometry.yaml에 [계산]값이 있다 (#31: 4A/P_w 8.18/4.66 mm, 평행평판). 덮어쓰기 없음
 BYPASS_OVERRIDE = {}
 P_OUT = 6.3373e6
 
 
 class Boundaries(Component):
-    """시험 전용: p_sys와 플레넘 쪽 포트 조건 (입구 유량·유입 엔탈피, 출구 압력·역류 유입 엔탈피)."""
+    """시험 전용: p_sys와 플레넘 쪽 포트 조건 (입구 유량·유입 enthalpy, 출구 압력·역류 유입 enthalpy)."""
 
     def __init__(self, fluid_name, *, m_in, T_in, p_out, T_back, p_sys=P_OUT):
         self.name = "test_bc"
@@ -62,7 +60,7 @@ class Boundaries(Component):
 
 
 class HeatedFluid(Component):
-    """시험 전용: 지정 열률 q(t) [W, cell_order]를 노심 유체에 넘긴다 (Role 3 결합 대신)."""
+    """시험 전용: 지정 열전달률 q(t) [W, cell_order]를 노심 유체에 넘긴다 (결합 대신)."""
 
     def __init__(self, fluid, q):
         self.fluid, self.q = fluid, q
@@ -176,7 +174,7 @@ def test_helium_inventory_contract(rated):
     assert 50.0 < M < 120.0          # 노심 유로 약 21.5 m³ × 3–6 kg/m³
 
 
-def test_coupling_state_is_ready_for_role3(rated):
+def test_coupling_state_matches_heat_transfer_inputs(rated):
     fluid, system, y, _, _ = rated
     s = fluid.coupling_state(0.0, y, system.context)
     for key in ("T_bulk", "rho", "mu", "k", "cp", "m_dot", "D_h", "A_flow", "dz"):
@@ -228,10 +226,10 @@ def test_transient_power_step_conserves_mass_and_heats_outlet():
 
 
 def test_inside_core_composite_with_minimal_solid():
-    """Core 상위 조립기에 주입해 포트 이름·열률 경로가 맞는지 확인 (고체·결합은 시험 전용 최소 모델)."""
+    """Core 상위 조립기에 주입해 포트 이름·열전달률 경로가 맞는지 확인 (고체·결합은 시험 전용 최소 모델)."""
     init = initial_from_operation(OP)
     fluid = ParallelChannelCoreFluid(GEO, HE, initial=init, channel_overrides=BYPASS_OVERRIDE)
-    q_shape = uniform_power(fluid, 1.0)            # 열률 분배 모양 (합 1)
+    q_shape = uniform_power(fluid, 1.0)            # 열전달률 분배 모양 (합 1)
 
     class LumpedSolid(Component):
         name = "test_solid"

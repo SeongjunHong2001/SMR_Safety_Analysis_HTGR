@@ -1,4 +1,4 @@
-"""Two-temperature synthetic DAE for contract and solver integration tests."""
+"""Two-temperature synthetic DAE for interface rule and solver integration tests."""
 import numpy as np
 
 from interfaces.component import Component

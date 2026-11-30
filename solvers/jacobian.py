@@ -1,4 +1,4 @@
-"""잔차 벡터를 유한차분해 야코비안 행렬을 구한다."""
+"""residual 벡터를 유한차분해 야코비안 행렬을 구한다."""
 import numpy as np
 from scipy import sparse
 
@@ -30,7 +30,7 @@ def finite_difference_jacobian(fun, x, *, rel_step=None, step_scales=1.0,
             fj = np.asarray(fun(trial), dtype=float)
         except FloatingPointError:
             fj = np.full_like(f0, np.nan)
-        # 양의 방향에서 잔차를 계산할 수 없으면 원래 값의 반대쪽에서 다시 평가한다.
+        # 양의 방향에서 residual을 계산할 수 없으면 원래 값의 반대쪽에서 다시 평가한다.
         if not np.all(np.isfinite(fj)):
             trial[j] = x[j] - h
             fj = np.asarray(fun(trial), dtype=float)
@@ -44,7 +44,9 @@ def finite_difference_jacobian(fun, x, *, rel_step=None, step_scales=1.0,
 
 
 def _sparse_jacobian(fun, x, f0, steps, sparsity):
-    pattern = sparse.csc_matrix(sparsity, dtype=bool)
+    # copy=True: 일부 SciPy(1.15.x)는 dtype 변환에서도 입력 행렬의 인덱스 배열을 공유한다.
+    # 아래 sum_duplicates/eliminate_zeros가 호출자의 행렬을 바꾸지 않도록 사본을 만든다.
+    pattern = sparse.csc_matrix(sparsity, dtype=bool, copy=True)
     if pattern.shape != (f0.size, x.size):
         raise ValueError("Jacobian sparsity must match residual and state dimensions")
     pattern.sum_duplicates()

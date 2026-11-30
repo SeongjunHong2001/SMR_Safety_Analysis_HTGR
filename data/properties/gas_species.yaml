@@ -4,7 +4,7 @@
 # 몰질량은 정확값. 정압비열은 NIST-JANAF 표 800 K 값을 옮긴 근사로 [문헌·대조 필요] 표시한다 (원표 쪽 대조 전).
 # 반응 C(s) + H2O → CO + H2 의 298 K 반응 엔탈피는 생성 엔탈피 차이 (NIST: H2O(g) −241.826, CO −110.53 kJ/mol).
 # 흑연–증기 반응 속도식 계수는 출처가 없어 null (시나리오 water_ingress.reaction으로 넘기거나 시험 전용 파일).
-# 담당 5, 2026-11-30.
+# 2026-11-30.
 species:
   H2O: {molar_mass_kg_mol: 0.018015, cp_J_kgK: 2150.0, cp_source: "NIST-JANAF 800 K ≈ 38.7 J/(mol K) [문헌·대조 필요]"}
   CO:  {molar_mass_kg_mol: 0.028010, cp_J_kgK: 1139.0, cp_source: "NIST-JANAF 800 K ≈ 31.9 J/(mol K) [문헌·대조 필요]"}

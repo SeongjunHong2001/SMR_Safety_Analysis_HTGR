@@ -1,0 +1,7 @@
+name: loss_of_flow
+title: 유량상실 사고
+status: draft
+status_reason: 유량상실 사건 모델, 순환기 감속·출력 이력 및 검증 조건 정의가 필요합니다.
+# TODO: link event to chosen compressor and actual LOFC benchmark.
+# Do not equate setpoint=0 with immediately vanishing mass flow.
+events: []

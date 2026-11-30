@@ -1,4 +1,4 @@
-"""개방 계산 영역의 경계 Component (Role 5 builder 전용).
+"""개방 계산 영역의 경계 Component (builder 전용).
 
 폐루프가 아닌 영역(S0 core_benchmark)은 하부 플레넘이 p_sys를 소유하지 않으므로 열역학 기준압과
 잘린 연결부의 유량·압력·유입 stream을 경계로 준다. 폐루프 builder는 이 클래스를 쓰지 않는다.
@@ -49,9 +49,9 @@ def _value(v, t):
 
 
 class PortBoundary(Component):
-    """잘린 연결부의 포트 하나에 유량 또는 압력, 그리고 들어오는 stream 엔탈피를 지정한다 (잔차 2개).
+    """잘린 연결부의 포트 하나에 유량 또는 압력, 그리고 들어오는 stream enthalpy를 지정한다 (residual 2개).
 
-    ``FluidStreamPort``의 포트 잔차 2개(압력/유량 중 하나, h_instream)를 StreamJunction 대신 준다.
+    ``FluidStreamPort``의 포트 residual 2개(압력/유량 중 하나, h_instream)를 StreamJunction 대신 준다.
     값은 상수 또는 시간 함수(system.signals 신호, t → 값)다. 일반 경계는 models.boundary를 본다.
     """
 

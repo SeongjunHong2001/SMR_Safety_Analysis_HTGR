@@ -1,4 +1,4 @@
-"""config/geometry.yaml 입력 검증 (Role 1).
+"""config/geometry.yaml 입력 검증.
 
 YAML 구문, 기존 스키마 키, 셀 (N,)/면 (N+1,) 배열 길이, 양의 기하,
 노드·연결부 참조, 보고서 계산값의 자기일관성을 확인한다.

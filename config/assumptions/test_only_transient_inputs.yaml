@@ -4,7 +4,7 @@
 # 이 파일의 값은 원문·공학 가정이 아니다. 출처가 없는 과도 입력을 채워 표준 경로가 돌아가는지
 # (코드 완성) 확인하는 데만 쓴다. 이 파일로 만든 결과는 자료 검증(data_validated)이 아니며
 # 설계·안전 판단에 쓰지 않는다. 실행 메타데이터의 verification_status.synthetic_test_only_inputs에 모두 남는다.
-# 원문 값이 확보되면 config에 넣고 여기서 지운다. 담당 5, 2026-11-30.
+# 원문 값이 확보되면 config에 넣고 여기서 지운다. 2026-11-30.
 meta:
   kind: synthetic_test_only
   purpose: "과도 모델 표준 경로 검증용 합성 값 (test_only)"

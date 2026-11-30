@@ -1,4 +1,4 @@
-"""Shared heat-transfer API; correlations are supplied by Roles 3 and 4."""
+"""Shared heat-transfer API and correlations."""
 # Load the kernel submodules first. Their names equal the public function names, and
 # importing a submodule rebinds the package attribute to the module object. Binding the
 # base functions afterwards keeps `heat_transfer.conduction(...)` callable on every call.

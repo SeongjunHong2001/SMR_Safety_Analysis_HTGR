@@ -1,0 +1,160 @@
+conditions:
+  system_loop:
+    acceptance:
+      rpv_temperature_max_K: 643.15
+    bypass_model: type_I_fixed_fraction
+    circulator:
+      boundary_type: prescribed_mass_flow
+      heat_to_helium_W: 3100000
+      mass_flow_kg_s: 157.1
+      rotation_rate_rad_s: 649.26
+    comparison:
+      circulator_inlet_pressure_Pa: 6290000
+      circulator_pressure_rise_Pa: 91000
+      core_inlet_temperature_K: 532.15
+      helium_inventory_total_estimate_kg: 2585
+      sg_heat_removal_W: 352200000
+      sg_inlet_pressure_Pa: 6320000
+    description: "\uC21C\uD658\uAE30\xB7cross duct\xB7SG-0 heat sink\uB97C \uD3EC\uD568\
+      \uD55C \uD3D0\uB8E8\uD504 \uC815\uACA9 \uC815\uC0C1\uC0C1\uD0DC"
+    domain:
+      closed_junctions:
+      - J20
+      - J21
+      - J22
+      - J23
+      heat_structures:
+      - HS-01
+      - HS-02
+      - HS-03
+      - HS-04
+      - HS-05
+      - HS-06
+      - HS-07
+      - HS-08
+      - HS-09
+      - HS-10
+      - HS-11
+      - HS-13
+      nodes:
+      - 100
+      - 110
+      - 120
+      - 130
+      - 140
+      - 150
+      - 200
+      - 210
+      - 220
+      - 230
+      - 240
+      - 300
+      - 310
+      - 320
+      - 330
+      - 340
+      - 350
+    helium_properties: data/properties/r1_benchmark_properties.yaml#helium
+    initial_guess: operation.initial_distribution
+    loss_calibration: geometry.pressure_loss_calibration
+    mlsv: open
+    outputs:
+    - station_pressure_Pa
+    - station_temperature_K
+    - channel_mass_flow_kg_s
+    - circulator_pressure_rise_Pa
+    - sg_heat_removal_W
+    - rccs_heat_removal_W
+    - rpv_temperature_K
+    - helium_inventory_model_kg
+    - helium_inventory_total_estimate_kg
+    - fuel_temperature_max_K
+    heat_structure_treatment:              # steady_state.yaml system_loop과 같다 (보정 기준 조건)
+      HS-09: {treatment: adiabatic, basis: missing_data,
+              reason: "MCSS·세라믹 타일 두께(M05)·하부헤드 면적·플레넘 대류 계수 미확보"}
+      HS-10: {treatment: adiabatic, basis: missing_data,
+              reason: "UPTPS 단열층·판 두께와 상부 플레넘 대류 계수 미확보"}
+      HS-11: {treatment: model}
+      HS-13: {treatment: model,
+              outer_adiabatic_reason: "SG 공동 경계 자료 없음 — 외면 단열 [가정, missing_data]"}
+    pressure_closure:
+      location: lower_plenum
+      pressure_Pa: 6337300
+      replaced_residual_id: lower_plenum.mass
+      type: pressure
+    rccs:
+      boundary_temperature_K: 303.15
+      model_level: RCCS-0
+    reactor:
+      power_distribution: uniform
+      power_mode: specified_total
+      thermal_power_W: 350000000
+    sg_heat_sink:
+      calibrate: overall_U_W_m2K
+      calibration_target_helium_outlet_K: 528.15
+      mode: fixed_temperature_liquid_water
+      model_level: SG-0
+      nodes:
+      - 310
+      - 320
+      water_temperature_K: 466.15
+    shutdown_cooling_operating: false
+default_condition: system_loop
+description: Prescribed flow reduction with a fixed rated mass-flow reference for
+  circulator heating
+id: POWER_CONTROL
+name: flow_table_linear
+solution:
+  acceptance:
+    hold_drift_scaled_max: 1.0e-06
+    hold_energy_error_rel_max: 1.0e-07
+    hold_mass_error_rel_max: 1.0e-08
+    scaled_residual_max: 1.0e-06
+    steady_energy_relative_max: 1.0e-07
+  hold_transient:
+    atol: 1.0e-05
+    dt_initial_s: 0.05
+    max_order: 5
+    max_step_s: 50.0
+    rtol: 1.0e-05
+    t_end_s: 400.0
+  jacobian: sparse_finite_difference
+  method: steady_then_transient
+  newton:
+    atol: 1.0e-10
+    max_iter: 30
+    rtol: 1.0e-09
+  transient:
+    acceptance:
+      energy_error_rel_max: 0.001
+      mass_error_rel_max: 1.0e-07
+    atol: 1.0e-05
+    dt_initial_s: 0.05
+    max_order: 5
+    max_step_s: 5.0
+    rtol: 1.0e-05
+    t_end_s: 600.0
+  verification: "\uC815\uC0C1\uD574\uB97C \uAD50\uCCB4 \uC804 \uACFC\uB3C4 residual\uC5D0\
+    \ ydot = 0\uC73C\uB85C \uB123\uC5B4 \uB2E4\uC2DC \uD655\uC778 (docs/model.md)"
+status: ready
+study:
+  initial_state: Rated 350 MW and 157.1 kg/s
+  sg_U: Fixed at initial calibrated value
+  control_type: Prescribed table, not feedback control
+terminal:
+  calibration_files:
+    system_loop: config/calibration/s0_pressure_loss_K.yaml
+inputs:
+  main_circulator.mass_flow:
+    unit: kg/s
+    interpolation: linear
+    after_last: hold
+    data:
+    - - 0
+      - 157.1
+    - - 400
+      - 157.1
+    - - 420
+      - 141.39
+    - - 600
+      - 141.39

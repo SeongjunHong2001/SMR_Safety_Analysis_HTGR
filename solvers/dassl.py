@@ -1,7 +1,7 @@
 """선두 계수를 고정한 가변 간격 BDF로 F(t, y, ydot) = 0을 적분한다."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import factorial
 
 import numpy as np
@@ -77,17 +77,19 @@ class DASSL:
         self.jacobian_evaluations = 0
 
     def solve(self, residual, *, t_span, y0, ydot0=None, differential_mask=None,
-              jacobian=None, jacobian_sparsity=None, preflight=None) -> IntegrationResult:
+              jacobian=None, jacobian_sparsity=None, preflight=None, progress=None) -> IntegrationResult:
         """시작 시각에서 종료 시각까지 순방향 또는 역방향으로 적분하고 수용된 해를 반환한다.
 
         differential_mask가 있으면 미분 상태를 고정하고 대수 상태와 미분 상태의
         초기 변화율을 구한다. 이때 ydot0는 초기 추정값이다. 마스크 없이 y0와
-        ydot0를 함께 주면 두 값이 잔차식을 만족하는지 검사한다. 마스크와 ydot0를
+        ydot0를 함께 주면 두 값이 residual 식을 만족하는지 검사한다. 마스크와 ydot0를
         모두 생략하면 모든 초기 상태를 고정하고 변화율만 구한다.
 
         jacobian(t, y, ydot, cj)는 보정 방정식의 야코비안 ∂F/∂y + cj·∂F/∂ydot를 반환해야 한다.
         jacobian_sparsity는 F_y와 F_ydot의 가능한 모든 비영 성분의 합집합이다.
         preflight(t, y, ydot, cj=...)는 초기화 후 첫 스텝 전에 호출한다.
+        progress(event)는 초기화·사전검사·수용·거절 시점의 스칼라 정보만 받는다.
+        t는 수용된 시각이며 거절 시도는 attempted_t로 구분한다. 콜백은 풀이에 영향을 주지 않는다.
         """
         t0, tf = (float(x) for x in t_span)
         if tf == t0 or not np.isfinite(tf - t0):
@@ -112,6 +114,12 @@ class DASSL:
             raise ValueError("residual_scale must be positive, finite and match y0")
         initial_weights = error_weights(y, atol=self.atol, rtol=self.rtol)
 
+        def emit(phase, **values):
+            if progress is not None:
+                progress({'phase': phase, 't_start': t0, 't_end': tf, **values})
+
+        emit('initializing', t=t0)
+
         try:
             if differential_mask is not None or yp is None:
                 mask = (np.ones(y.shape, dtype=bool) if differential_mask is None
@@ -124,7 +132,9 @@ class DASSL:
                 init_pattern = (None if pattern is None else sparse.hstack(
                     (pattern[:, ~mask], pattern[:, mask]), format="csc"))
                 y, yp = consistent_initialize(
-                    residual, t0, y, mask, ydot_guess=yp, options=self.newton_options,
+                    residual, t0, y, mask, ydot_guess=yp,
+                    options=replace(self.newton_options, rtol=0.0,
+                                    atol=self.newton_options.atol + self.newton_options.rtol),
                     residual_scale=scale, correction_scale=init_scale,
                     jacobian_sparsity=init_pattern,
                 )
@@ -154,7 +164,10 @@ class DASSL:
             if not callable(preflight):
                 raise TypeError("preflight must be callable")
             first_h = direction * min(step, abs(tf - t0))
+            emit('preflight', t=t0)
             preflight(t0, y, yp, cj=1.0 / first_h)
+
+        emit('started', t=t0, steps=0, rejected_steps=0)
 
         while times[-1] != tf:
             t = times[-1]
@@ -183,6 +196,9 @@ class DASSL:
                     iterations.append(count)
                     orders.append(order)
                     errors.append(error)
+                    emit('accepted', t=t_new, step=h, steps=len(orders), order=order,
+                         error_norm=error, newton_iterations=count,
+                         rejected_steps=error_failures + newton_failures)
                     # 예측과 차수 비교에 쓰는 이력에는 수용된 스텝만 최신순으로 넣는다.
                     history_times.insert(0, t_new)
                     history_states.insert(0, y_new)
@@ -206,6 +222,9 @@ class DASSL:
 
             # 같은 시각에서 더 짧은 간격으로 다시 시도한다. 연속 두 번 이상 실패하면 차수도 낮춘다.
             retries += 1
+            emit('rejected', t=t, attempted_t=t_new, step=h, steps=len(orders), order=order,
+                 rejected_steps=error_failures + newton_failures, retries=retries,
+                 reason=str(failure) if failure is not None else f'weighted LTE={error:.3e}')
             smaller_step = max(self.min_step, abs(h) * ratio)
             if (retries > self.max_retries or smaller_step >= abs(h) or
                     t + direction * smaller_step == t_new):
@@ -259,7 +278,7 @@ class DASSL:
         return prediction + delta, slope + cj * delta, delta, solution.iterations
 
     def _correct_reuse(self, residual, pattern, t, prediction, slope, cj, previous):
-        """수정 Newton 보정 (LU 재사용). 수렴: 척도 잔차 ≤ atol + rtol 그리고 보정량 가중 RMS ≤ 0.03."""
+        """수정 Newton 보정 (LU 재사용). 수렴: 척도 residual ≤ atol + rtol 그리고 보정량 가중 RMS ≤ 0.03."""
         from scipy.sparse.linalg import splu
 
         def equations(delta):

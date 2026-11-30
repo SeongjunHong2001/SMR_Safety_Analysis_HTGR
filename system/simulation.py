@@ -1,15 +1,15 @@
-"""Role 5 실행기: 입력 검사 → 정상해 → 과도 잔차 재확인 → 일치 초기화 → DASSL 무외란 유지 → 보존 진단 → 출력.
+"""실행기: 입력 검사 → 정상해 → 과도 residual 재확인 → 정상 유지 → 지정 사건 과도 → 보존 진단 → 출력.
 
 척도 구분
     상태 척도   registry.scale_vector()   — 유한차분 Jacobian 단계, 상태 변화량 비교
-    잔차 척도   system.residual_scales()  — Newton 수렴 판정과 잔차 노름 (scaled ∞-노름)
+    residual 척도   system.residual_scales()  — Newton 수렴 판정과 residual 노름 (scaled ∞-노름)
 풀이 설정은 시나리오 파일의 ``solution`` 절에서 읽는다. config/solver.yaml은 3변수 데모 전용이라 쓰지 않는다.
 
-정상 초기화 (steady_state.yaml solution, interface_spec §5)
+정상 초기화 (steady_state.yaml solution, docs/model.md)
     1. builder mode="steady": 폐루프는 p_sys 소유 플레넘의 질량식 1개를 p_sys − p0 = 0으로, SG-0 U는 보정 미지수
-    2. ydot = 0 Newton (희소 유한차분 Jacobian: F_y와 F_ydot 비영 패턴의 합집합 + 대각)
-    3. 검증: builder mode="transient"(원래 질량식, 보정 U 고정)에 정상해를 이름별로 옮겨 ydot = 0 잔차를 다시 계산
-    4. 과도 계에서 일치 초기화 후 DASSL로 무외란 유지 적분 — 정상해가 유지되는지와 전역 질량·에너지 수지 확인
+    2. ydot = 0 Newton (희소 Jacobian: builder가 선언한 블록 패턴, 없으면 두 점 유한차분 패턴 — jacobian_pattern)
+    3. 검증: builder mode="transient"(원래 질량식, 보정 U 고정)에 정상해를 이름별로 옮겨 ydot = 0 residual을 다시 계산
+    4. 과도 시스템에서 일치 초기화 후 DASSL로 무외란 유지 적분 — 정상해가 유지되는지와 전역 질량·에너지 수지 확인
 """
 from __future__ import annotations
 
@@ -26,14 +26,20 @@ import numpy as np
 import yaml
 
 from models._inputs import ModelInputMissing
-from solvers import DASSL
-from solvers.initialization import consistent_initialize
+from solvers import DASSL, IntegrationResult
 from solvers.jacobian import finite_difference_jacobian
 from solvers.newton import NewtonOptions, newton_solve
 from system.builder import ROOT, BuiltSystem, build_system, fingerprint_of, load_inputs, steady_parameters
+from system.progress import IntegrationProgress, load_progress_options
+from system.scenarios import resolve_scenario_path, result_prefix, scenario_key, scenario_status_reason
+from system.events import EventResult, InputSignal, event_settings
 from validation import conservation
 
 SG_U_KEY = "sg.secondary.U_overall"
+
+
+class SimulationFailure(RuntimeError):
+    """The requested calculation did not satisfy its numerical residual criterion."""
 
 
 # =====================================================================
@@ -53,8 +59,9 @@ class HoldSettings:
 class RunSettings:
     newton: NewtonOptions
     sparse_jacobian: bool
-    steady_residual_max: float          # 정상해·검증 잔차 허용 (scaled ∞-노름)
+    steady_residual_max: float          # 정상해·검증 residual 허용 (scaled ∞-노름)
     hold: HoldSettings | None
+    numerical_limits: dict = field(default_factory=dict)
 
 
 def settings_from_scenario(inputs) -> RunSettings:
@@ -67,20 +74,35 @@ def settings_from_scenario(inputs) -> RunSettings:
             raise ModelInputMissing(f"{sf}: missing solution.{where}{key} (scenario '{inputs.scenario_name}')")
         return mapping[key]
 
-    if req(sol, "method", "") not in ("solve_steady_state", "transient"):
-        raise NotImplementedError(f"{sf}: solution.method {sol['method']!r} (solve_steady_state | transient)")
+    if req(sol, "method", "") not in {'solve_steady_state', 'steady_then_transient', 'transient'}:
+        raise NotImplementedError(f"{sf}: unsupported solution.method {sol['method']!r}")
     nw = req(sol, "newton", "")
     newton = NewtonOptions(max_iter=int(req(nw, "max_iter", "newton.")), rtol=float(req(nw, "rtol", "newton.")),
                            atol=float(req(nw, "atol", "newton.")))
     acc = req(sol, "acceptance", "")
+    supported = {"scaled_residual_max", "steady_energy_relative_max", "hold_drift_scaled_max",
+                 "hold_mass_error_rel_max", "hold_energy_error_rel_max"}
+    if set(acc) - supported:
+        raise ValueError(f"{sf}: unknown solution.acceptance keys: {sorted(set(acc) - supported)}")
+    for key, value in acc.items():
+        if not np.isfinite(float(value)) or float(value) <= 0:
+            raise ValueError(f"{sf}: solution.acceptance.{key} must be positive and finite")
+    jacobian = req(sol, "jacobian", "")
+    if jacobian not in ("sparse_finite_difference", "dense_finite_difference"):
+        raise ValueError(f"{sf}: unsupported solution.jacobian {jacobian!r}")
+    if sol.get("fallback") is not None:
+        raise NotImplementedError(f"{sf}: solution.fallback is not implemented")
     hold = None
     h = sol.get("hold_transient")
     if h is not None:
         hold = HoldSettings(*(float(req(h, k, "hold_transient.")) for k in
                               ("t_end_s", "dt_initial_s", "rtol", "atol", "max_step_s")),
                             max_order=int(h.get("max_order", 5)))
-    return RunSettings(newton=newton, sparse_jacobian=req(sol, "jacobian", "") == "sparse_finite_difference",
-                       steady_residual_max=float(req(acc, "scaled_residual_max", "acceptance.")), hold=hold)
+        if not np.isfinite(hold.t_end_s) or hold.t_end_s <= 0:
+            raise ValueError(f"{sf}: solution.hold_transient.t_end_s must be positive and finite")
+    return RunSettings(newton=newton, sparse_jacobian=jacobian == "sparse_finite_difference",
+                       steady_residual_max=float(req(acc, "scaled_residual_max", "acceptance.")), hold=hold,
+                       numerical_limits={k: float(v) for k, v in acc.items() if k != "scaled_residual_max"})
 
 
 # =====================================================================
@@ -97,7 +119,8 @@ def residual_pattern(residual, t, y, ydot, *, scale=None, perturb=PATTERN_PERTUR
     F_y는 주어진 점과, 상태 척도 × ``perturb``만큼 고정 난수로 흔든 일반점에서 한 번 더 구해 합친다.
     초기 추정이 균일 엔탈피라 h − h_in = 0인 점에서는 ∂(에너지)/∂ṁ이 0이 되어 패턴에서 빠지고, 이후 Newton이
     부정확한 Jacobian으로 선형 수렴한다 (HS-11 추가로 드러남, 2026-11-30). perturb=0이면 주어진 점만 쓴다.
-    ``scale``(상태 척도)로 나눈 변수에서 차분한다.
+    ``scale``(상태 척도)로 나눈 변수에서 차분한다. 수치 관측일 뿐 구조 패턴을 보장하지 않는다
+    (builder가 블록 의존성을 선언하면 jacobian_pattern이 그것을 쓴다).
     """
     y, ydot = np.asarray(y, dtype=float), np.asarray(ydot, dtype=float)
     s = np.ones_like(y) if scale is None else np.asarray(scale, dtype=float)
@@ -112,7 +135,15 @@ def residual_pattern(residual, t, y, ydot, *, scale=None, perturb=PATTERN_PERTUR
 
 
 def jacobian_pattern(system, t, y, ydot):
-    """``residual_pattern``을 조립된 계에 적용 (상태 척도 = registry.scale_vector())."""
+    """Use the builder's structural pattern if it declares one; otherwise the sampled pattern.
+
+    A sampled derivative can miss couplings at equal temperatures/zero flow; residual_pattern therefore
+    samples the initial point and a perturbed generic point. The current builder (transient models) does
+    not declare component blocks: a full block pattern costs 380 vs 19 FD colors for S0 system_loop
+    (2026-11-30), because the 287-state core block becomes dense.
+    """
+    if system.jacobian_sparsity is not None:
+        return system.jacobian_sparsity.copy()
     return residual_pattern(system.residual, t, y, ydot, scale=system.registry.scale_vector())
 
 
@@ -148,35 +179,42 @@ class SteadyResult:
     wall_s: float
 
 
-def solve_steady(built: BuiltSystem, settings: RunSettings) -> SteadyResult:
+def solve_steady(built: BuiltSystem, settings: RunSettings, *, log=None) -> SteadyResult:
     system = built.system
     t0 = time.perf_counter()
     y0 = system.registry.initial_state()
     zero = np.zeros_like(y0)
     pattern = jacobian_pattern(system, 0.0, y0, zero) if settings.sparse_jacobian else None
+    def progress(event):
+        log(f"  [steady] Newton={event['iteration']}/{settings.newton.max_iter} "
+            f"scaled_residual={event['residual_norm']:.3e} target={event['target']:.3e} "
+            f"wall={time.perf_counter()-t0:.1f} s")
+
     sol = newton_solve(lambda y: system.residual(0.0, y, zero), y0, options=settings.newton,
-                       residual_scale=system.residual_scales(), jacobian_sparsity=pattern)
+                       residual_scale=system.residual_scales(), jacobian_sparsity=pattern,
+                       progress=progress if log is not None else None)
     iterations = sol.iterations
     norm, worst = scaled_norm(system, 0.0, sol.x, zero)
-    # Newton 기준은 첫 잔차에 비례(atol + rtol·max(1, r0))해 큰 r0에서 느슨하게 멈출 수 있다. 직전 해에서 다시 시작해
-    # (r0가 작아짐) 절대 허용 아래로 내려가게 한다 (최대 3회).
+    # Newton 기준은 첫 residual에 비례(atol + rtol·max(1, r0))해 큰 r0에서 느슨하게 멈출 수 있다. 직전 해에서 다시
+    # 시작해 (r0가 작아짐) 절대 허용 아래로 내려가게 한다 (최대 3회).
     for _ in range(3):
         if norm <= settings.steady_residual_max:
             break
         sol = newton_solve(lambda y: system.residual(0.0, y, zero), sol.x, options=settings.newton,
-                           residual_scale=system.residual_scales(), jacobian_sparsity=pattern)
+                           residual_scale=system.residual_scales(), jacobian_sparsity=pattern,
+                           progress=progress if log is not None else None)
         iterations += sol.iterations
         norm, worst = scaled_norm(system, 0.0, sol.x, zero)
     sol.iterations = iterations
     if norm > settings.steady_residual_max:
-        raise RuntimeError(f"steady state not converged: scaled residual {norm:.3e} at {worst} "
+        raise SimulationFailure(f"steady state not converged: scaled residual {norm:.3e} at {worst} "
                            f"(> {settings.steady_residual_max:g})")
     return SteadyResult(built, sol.x, norm, worst, sol.iterations, time.perf_counter() - t0)
 
 
 @dataclass
 class Verification:
-    built: BuiltSystem                 # 과도 계 (원래 질량식, 보정값 고정)
+    built: BuiltSystem                 # 과도 시스템 (원래 질량식, 보정값 고정)
     y: np.ndarray
     residual_norm: float
     worst_residual_id: str
@@ -185,10 +223,10 @@ class Verification:
 
 
 def verify_steady(steady: SteadyResult, settings: RunSettings, *, power=None) -> Verification:
-    """정상해를 교체 전 과도 잔차에 ydot = 0으로 넣어 다시 확인한다 (steady_state.yaml solution.verification).
+    """정상해를 교체 전 과도 residual에 ydot = 0으로 넣어 다시 확인한다 (steady_state.yaml solution.verification).
 
-    정상 계의 보정 미지수(SG-0 U, SG-R h_ref, 순환기 speed0·drive_torque0, 반응도 기준온도, 우회 K_cal)를
-    steady_parameters로 모아 과도 계에 고정값으로 넘긴다.
+    정상 시스템의 보정 미지수(SG-0 U, SG-R h_ref, 순환기 speed0·drive_torque0, 반응도 기준온도, 우회 K_cal)를
+    steady_parameters로 모아 과도 시스템에 고정값으로 넘긴다.
     """
     cal = steady_parameters(steady.built, steady.y)
     U = cal.get(SG_U_KEY)
@@ -196,7 +234,7 @@ def verify_steady(steady: SteadyResult, settings: RunSettings, *, power=None) ->
     y = transfer_state(steady.built, steady.y, bt)
     norm, worst = scaled_norm(bt.system, 0.0, y, np.zeros_like(y))
     if norm > settings.steady_residual_max:
-        raise RuntimeError(f"steady solution fails the transient residual: {norm:.3e} at {worst}")
+        raise SimulationFailure(f"steady solution fails the transient residual: {norm:.3e} at {worst}")
     return Verification(bt, y, norm, worst, U, cal)
 
 
@@ -209,7 +247,8 @@ class HoldResult:
     wall_s: float
 
 
-def run_hold(ver: Verification, hold: HoldSettings, settings: RunSettings) -> HoldResult:
+def run_hold(ver: Verification, hold: HoldSettings, settings: RunSettings, *, log=None,
+             progress_options=None) -> HoldResult:
     """검증된 정상해에서 무외란 과도를 적분한다."""
     system = ver.built.system
     reg = system.registry
@@ -217,19 +256,19 @@ def run_hold(ver: Verification, hold: HoldSettings, settings: RunSettings) -> Ho
     mask = reg.differential_mask()
     scales = system.residual_scales()
     pattern = (jacobian_pattern(system, 0.0, ver.y, np.zeros_like(ver.y)) if settings.sparse_jacobian else None)
-    # consistent_initialize의 Newton 미지수는 z = [y(대수), ẏ(미분)] 순서라 패턴 열도 그 순서로 바꾼다
-    z_order = np.concatenate([np.flatnonzero(~mask), np.flatnonzero(mask)])
-    y0, yp0 = consistent_initialize(system.residual, 0.0, ver.y, mask, residual_scale=scales,
-                                    jacobian_sparsity=None if pattern is None else pattern[:, z_order])
     s = reg.scale_vector()
-    ydot_max = float(np.max(np.abs(yp0[mask] / s[mask]))) if mask.any() else 0.0
     solver = DASSL(dt=hold.dt_initial_s, max_order=hold.max_order, rtol=hold.rtol, atol=hold.atol,
                    max_step=hold.max_step_s, residual_scale=scales)
-    result = solver.solve(system.residual, t_span=(0.0, hold.t_end_s), y0=y0, ydot0=yp0, differential_mask=mask,
+    # DASSL performs consistent initialization and reorders the pattern itself.
+    result = solver.solve(system.residual, t_span=(0.0, hold.t_end_s), y0=ver.y, differential_mask=mask,
                           jacobian_sparsity=pattern,
                           preflight=lambda t, y, yd, cj: system.validate_for_solve(t, y, yd, cj=cj,
-                                                                                   jacobian_sparsity=pattern))
+                                                                                   jacobian_sparsity=pattern),
+                          progress=IntegrationProgress(log, progress_options) if log is not None else None)
+    ydot_max = float(np.max(np.abs(result.ydot[0, mask] / s[mask]))) if mask.any() else 0.0
     drift = float(np.max(np.abs(result.y[-1] - result.y[0]) / s))
+    if log is not None:
+        log('  [hold] integration complete; checking mass/energy conservation...')
     balance = conservation.transient_balance(ver.built, result.t, result.y)
     return HoldResult(result, ydot_max, drift, balance, time.perf_counter() - t0)
 
@@ -311,10 +350,28 @@ def compare(built: BuiltSystem, values: dict) -> dict:
             rows[k] = {"reference": float(ref), "computed": values[k], "difference": values[k] - float(ref)}
     accept = {}
     for k, limit in (cond.get("acceptance") or {}).items():
-        base = k.removesuffix("_max_K") + "_max_K" if k.endswith("_max_K") else k
-        if base in values:
-            accept[k] = {"limit": float(limit), "computed": values[base], "pass": bool(values[base] <= float(limit))}
+        if k not in values or values[k] is None:
+            raise ValueError(f"unknown or unavailable acceptance quantity: {k}")
+        if not np.isfinite(float(limit)):
+            raise ValueError(f"acceptance.{k} limit must be finite")
+        accept[k] = {"limit": float(limit), "computed": values[k],
+                     "pass": bool(np.isfinite(values[k]) and values[k] <= float(limit))}
     return {"comparison": rows, "acceptance": accept}
+
+
+def numerical_checks(report):
+    """Evaluate configured numerical limits; skipped hold checks stay explicitly unassessed."""
+    values = {"steady_energy_relative_max": report.energy_balance["relative_imbalance"]}
+    if report.hold is not None:
+        values.update(hold_drift_scaled_max=report.hold.drift_scaled_max,
+                      hold_mass_error_rel_max=report.hold.balance["mass_error_rel_max"],
+                      hold_energy_error_rel_max=report.hold.balance["energy_error_rel_max"])
+    checks = {}
+    for key, limit in report.settings.numerical_limits.items():
+        value = values.get(key)
+        checks[key] = {"limit": limit, "computed": value,
+                       "pass": None if value is None else bool(np.isfinite(value) and value <= limit)}
+    return checks
 
 
 # =====================================================================
@@ -391,12 +448,16 @@ def write_outputs(report, out_dir: Path) -> dict:
     """상태·출력 시계열 CSV 두 개와 메타데이터 JSON을 쓴다."""
     out_dir.mkdir(parents=True, exist_ok=True)
     built = report.transient.built if report.transient is not None else report.steady.built
+    if report.event_transient is not None:
+        built = report.event_transient.built
     reg, system = built.system.registry, built.system
-    if report.hold is not None:
+    if report.event_transient is not None:
+        ts, ys = report.event_transient.result.t, report.event_transient.result.y
+    elif report.hold is not None:
         ts, ys = report.hold.result.t, report.hold.result.y
     else:
         ts, ys = np.array([0.0]), np.array([report.transient.y if report.transient else report.steady.y])
-    base = f"{built.inputs.scenario_name}_{built.inputs.condition_name}"
+    base = result_prefix(built.inputs.scenario_name, built.inputs.condition_name)
     cols, units = flatten_names(reg)
     paths = {"states": out_dir / f"{base}_states.csv", "outputs": out_dir / f"{base}_outputs.csv",
              "meta": out_dir / f"{base}_meta.json"}
@@ -406,6 +467,12 @@ def write_outputs(report, out_dir: Path) -> dict:
         for t, y in zip(ts, ys):
             w.writerow([repr(float(t)), *(repr(float(v)) for v in y)])
     flat_rows = [_flatten_outputs(system.outputs(t, y)) for t, y in zip(ts, ys)]
+    if report.event_transient is not None:
+        for t, row in zip(ts, flat_rows):
+            row['control.Q_core_W'] = report.event_transient.schedule(t)
+            row['control.power_fraction'] = row['control.Q_core_W'] / report.event_transient.schedule.initial_W
+            if 'main_circulator.mass_flow' in report.event_transient.signals:
+                row['control.m_dot_kg_s'] = report.event_transient.signals['main_circulator.mass_flow'](t)
     out_cols = list(flat_rows[0])
     with paths["outputs"].open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
@@ -416,7 +483,9 @@ def write_outputs(report, out_dir: Path) -> dict:
     meta["files"] = {k: p.name for k, p in paths.items()}
     meta["units"] = {"time_s": "s", **dict(zip(cols, units))}
     meta["output_units_inferred"] = {c: _output_unit(c) for c in out_cols}
-    paths["meta"].write_text(json.dumps(_jsonable(meta), ensure_ascii=False, indent=2), encoding="utf-8")
+    if report.event_transient is not None:
+        meta['output_units_inferred']['control.power_fraction'] = '1'
+    paths["meta"].write_text(json.dumps(_jsonable(meta), ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
     return paths
 
 
@@ -434,6 +503,8 @@ class RunReport:
     energy_balance: dict = field(default_factory=dict)
     started_utc: str = ""
     paths: dict = field(default_factory=dict)
+    progress_logging: dict = field(default_factory=dict)
+    event_transient: object = None
 
     def metadata(self) -> dict:
         b = self.steady.built
@@ -450,7 +521,10 @@ class RunReport:
                     "mass_error_rel_max": self.hold.balance["mass_error_rel_max"],
                     "energy_error_rel_max": self.hold.balance["energy_error_rel_max"],
                     "wall_s": self.hold.wall_s, "method": r.method}
-        return {"kind": "HTGR primary system run (S0 steady state)", "started_utc": self.started_utc,
+        return {"kind": "HTGR event transient" if self.event_transient else "HTGR primary system run (S0 steady state)",
+                'event_transient': self.event_transient.metadata() if self.event_transient else None,
+                "started_utc": self.started_utc,
+                "progress_logging": self.progress_logging,
                 "code_version": _code_version(),
                 "input_sha256": {k: _sha256(v) for k, v in b.inputs.files.items()},   # 원시 파일 해시 (출처 기록용)
                 "input_fingerprint": fingerprint_of(b.inputs),                        # 유효 입력값 지문
@@ -471,37 +545,140 @@ class RunReport:
 
 def run_scenario(scenario="steady_state", condition=None, *, assumptions=(), config_dir=None, hold=True,
                  output_dir=None, write=True, log=print) -> RunReport:
+    if log is print:
+        log = lambda message: print(message, flush=True)
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    scen_path = (Path(config_dir) if config_dir else ROOT / "config") / "scenarios" / f"{scenario}.yaml"
+    scen_path = resolve_scenario_path(scenario, config_dir)
     head = yaml.safe_load(scen_path.read_text(encoding="utf-8")) if scen_path.is_file() else None
     if head is None:
         raise FileNotFoundError(f"scenario file not found: {scen_path}")
-    if head.get("id") != "S0":
+    if not isinstance(head, dict):
+        raise ValueError(f'{scen_path.name}: YAML top level must be a mapping')
+    restriction = scenario_status_reason(head, scenario_key(scen_path, config_dir))
+    if restriction:
+        raise NotImplementedError(f'{scen_path.name}: {restriction}')
+    if head.get("id") != "S0" and (head.get('solution') or {}).get('method') != 'steady_then_transient':
         raise NotImplementedError(f"{scen_path.name}: only the S0 steady-state runner is implemented "
-                                  f"(scenario id {head.get('id')!r} needs system/scenario.py, STEP C)")
+                                  f"(scenario id {head.get('id')!r} needs an event/scenario runner)")
     inputs = load_inputs(scenario, condition, config_dir=config_dir, assumptions=assumptions)
     settings = settings_from_scenario(inputs)
+    events = event_settings(inputs, settings)
+    if events is not None and not hold:
+        raise ValueError('--no-hold cannot skip the pre-event steady history of an event scenario')
+    progress_options = load_progress_options(config_dir)
+    log(f'  [progress] every {progress_options.every_steps} accepted steps; settings: {progress_options.settings_file}')
     built = build_system(inputs, mode="steady")
     d = built.describe()
     log(f"[{scenario}/{inputs.condition_name}] built: {built.system.registry.size} unknowns, "
         f"{len(d['assumptions'])} [가정] input(s), {len(d['calibration'])} calibrated K from "
         f"{[v for k, v in inputs.files.items() if k.startswith(('assumptions', 'calibration'))]}")
-    steady = solve_steady(built, settings)
+    log('  [steady] starting Newton solve...')
+    steady = solve_steady(built, settings, log=log)
     log(f"  steady: {steady.newton_iterations} Newton iterations, scaled residual {steady.residual_norm:.2e}, "
         f"{steady.wall_s:.1f} s")
+    log('  [verification] rebuilding transient equations and checking residual...')
     ver = verify_steady(steady, settings)
     log(f"  verification (transient residual, ydot=0): {ver.residual_norm:.2e} at {ver.worst_residual_id}")
     report = RunReport(steady, ver, None, settings, started_utc=started)
+    report.progress_logging = {'basis': 'accepted_steps', 'every_steps': progress_options.every_steps,
+                               'settings_file': progress_options.settings_file,
+                               'settings_sha256': progress_options.settings_sha256}
     if hold and settings.hold is not None:
-        report.hold = run_hold(ver, settings.hold, settings)
+        report.hold = run_hold(ver, settings.hold, settings, log=log, progress_options=progress_options)
         r = report.hold.result
         log(f"  hold transient 0–{r.t[-1]:g} s: {len(r.orders)} steps ({r.rejected_steps} rejected), "
             f"drift {report.hold.drift_scaled_max:.2e}, mass err {report.hold.balance['mass_error_rel_max']:.1e}, "
             f"energy err {report.hold.balance['energy_error_rel_max']:.1e}, {report.hold.wall_s:.1f} s")
     report.summary = summary(ver.built, 0.0, ver.y)
     report.energy_balance = conservation.steady_energy_balance(ver.built, 0.0, ver.y)
+    if events is not None:
+        report.event_transient = run_events(ver, report.hold, settings, events, log=log,
+                                            progress_options=progress_options)
+        report.summary = report.event_transient.final_summary
     report.checks = compare(ver.built, report.summary)
+    report.checks["numerical_acceptance"] = numerical_checks(report)
+    if report.event_transient is not None:
+        for key, row in report.checks['acceptance'].items():
+            peak = report.event_transient.extrema[key]
+            row.update(computed=peak['max'], time_s=peak['max_time_s'], scope='whole_history',
+                       **{'pass': peak['max'] <= row['limit']})
+        for key, limit in events['acceptance'].items():
+            value = report.event_transient.balance[key]
+            report.checks['numerical_acceptance']['transient_' + key] = {
+                'computed': value, 'limit': limit, 'pass': bool(np.isfinite(value) and value <= limit)}
+    report.checks["passed"] = all(row["pass"] is not False for group in ("acceptance", "numerical_acceptance")
+                                  for row in report.checks[group].values())
+    report.checks["hold_verified"] = report.hold is not None
     if write:
         report.paths = write_outputs(report, Path(output_dir) if output_dir else ROOT / "output" / "results")
         log(f"  wrote: {', '.join(str(p) for p in report.paths.values())}")
     return report
+
+def run_events(ver, hold, settings, config, *, log, progress_options=None):
+    started = time.perf_counter()
+    signals = config['signals']
+    schedule = signals.get('core.power') or InputSignal('core.power', 'W',
+        ((0.0, float(ver.built.inputs.condition['reactor']['thermal_power_W'])),
+         (config['t_end_s'], float(ver.built.inputs.condition['reactor']['thermal_power_W']))))
+    built = build_system(ver.built.inputs, mode='transient', calibrated=ver.calibrated, control_inputs=signals)
+    system = built.system
+    initial = transfer_state(ver.built, hold.result.y[-1], built)
+    pattern = jacobian_pattern(system, hold.result.t[-1], initial, np.zeros_like(initial))
+    boundaries = config['boundaries']
+    pieces, segments, left = [hold.result], [], float(hold.result.t[-1])
+    for right in boundaries:
+        if right <= left:
+            continue
+        log(f'  [event] segment {left:g} -> {right:g} s; '
+            f'power {schedule(left)/1e6:g} -> {schedule(right)/1e6:g} MW; SG U fixed')
+        # Integrate to the left limit at a step. The following segment's
+        # consistent initialization applies the new command at the same time.
+        controls = {name: (lambda t, signal=signal, edge=right:
+                    signal(np.nextafter(edge, -np.inf) if t == edge and edge in signal.jumps else t))
+                    for name, signal in signals.items()}
+        segment_built = build_system(ver.built.inputs, mode='transient', calibrated=ver.calibrated,
+                                     control_inputs=controls)
+        segment_system = segment_built.system
+        solver = DASSL(dt=config['dt_initial_s'], rtol=config['rtol'], atol=config['atol'],
+                       max_step=config['max_step_s'], max_order=config.get('max_order', 5),
+                       residual_scale=system.residual_scales(), newton_options=settings.newton)
+        piece = solver.solve(segment_system.residual, t_span=(left, right), y0=initial,
+                             differential_mask=segment_system.registry.differential_mask(), jacobian_sparsity=pattern,
+                             progress=IntegrationProgress(log, progress_options, label='transient',
+                                                          step_offset=sum(len(p.orders) for p in pieces)))
+        pieces.append(piece)
+        segments.append({'start_s': left, 'end_s': right, 'accepted_steps': len(piece.orders),
+                         'rejected_steps': piece.rejected_steps})
+        initial, left = piece.y[-1], right
+    # At a step boundary retain one CSV row with the right-side algebraic
+    # state. Differential states remain continuous through initialization.
+    ys = [p.y.copy() for p in pieces]
+    yps = [p.ydot.copy() for p in pieces]
+    jumps = {t for signal in signals.values() for t in signal.jumps}
+    left_limits = {float(p.t[-1]): p.y[-1].copy() for p in pieces if p.t[-1] in jumps}
+    for i in range(1, len(pieces)):
+        ys[i - 1][-1] = ys[i][0]
+        yps[i - 1][-1] = yps[i][0]
+    result = IntegrationResult(
+        t=np.concatenate([p.t if i == 0 else p.t[1:] for i, p in enumerate(pieces)]),
+        y=np.vstack([row if i == 0 else row[1:] for i, row in enumerate(ys)]),
+        ydot=np.vstack([row if i == 0 else row[1:] for i, row in enumerate(yps)]),
+        newton_iterations=np.concatenate([p.newton_iterations for p in pieces]),
+        orders=np.concatenate([p.orders for p in pieces]), error_norms=np.concatenate([p.error_norms for p in pieces]),
+        error_test_failures=sum(p.error_test_failures for p in pieces),
+        newton_failures=sum(p.newton_failures for p in pieces))
+    log('  [transient] checking full history and post-event mass/energy balance...')
+    whole = conservation.transient_balance(built, result.t, result.y, left_limits=left_limits)
+    mask = result.t >= hold.result.t[-1]
+    post = conservation.transient_balance(built, result.t[mask], result.y[mask], left_limits=left_limits)
+    values = [summary(built, t, y) for t, y in zip(result.t, result.y)]
+    extrema = {}
+    keys = set(ver.built.inputs.condition.get('acceptance') or {}) | {
+        'fuel_temperature_max_K', 'rpv_temperature_max_K', 'core_outlet_temperature_K', 'p_sys_Pa'}
+    for key in keys:
+        series = np.asarray([v[key] for v in values])
+        lo, hi = int(series.argmin()), int(series.argmax())
+        extrema[key] = {'min': float(series[lo]), 'min_time_s': float(result.t[lo]),
+                        'max': float(series[hi]), 'max_time_s': float(result.t[hi])}
+    return EventResult(built, result, schedule, signals, config['events'], post, whole, segments, time.perf_counter()-started,
+                       values[0], values[-1], extrema)

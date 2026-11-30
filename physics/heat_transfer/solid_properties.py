@@ -1,4 +1,4 @@
-"""노심·구조 고체 재료 물성 (Role 3).
+"""노심·구조 고체 재료 물성.
 
 ``R1SolidProperties``는 OECD/NEA MHTGR-350 벤치마크(R1) 물성을 ``data/properties/r1_benchmark_properties.yaml``에서 읽는다.
 

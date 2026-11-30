@@ -5,6 +5,14 @@ from solvers import DASSL, DASSLPrototype, IntegrationFailure
 from solvers.initialization import consistent_initialize
 
 
+def test_consistent_initializer_meets_the_absolute_postcheck_for_large_initial_residual():
+    # Relative Newton stopping used to leave about 2.9e-9 here, above the
+    # integrator's 1.1e-9 consistency criterion. The exact algebraic root is 1000.
+    result = DASSL().solve(lambda t, y, yp: np.array([y[0] ** 2 - 1e6]),
+                           t_span=(0, 1), y0=[2000.0], differential_mask=[False])
+    np.testing.assert_array_equal(result.y[:, 0], np.full(len(result.t), 1000.0))
+
+
 def test_dassl_rejects_nonvector_initial_residual():
     with pytest.raises(ValueError, match="1-D vector"):
         DASSL().solve(

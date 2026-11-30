@@ -1,0 +1,5 @@
+# Simulation-wide settings. Edit this file before starting a calculation.
+# Progress intervals count accepted integration steps across segment restarts.
+# Simulation time and wall-clock time never trigger periodic progress output.
+progress_logging:
+  every_steps: 5

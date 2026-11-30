@@ -1,4 +1,4 @@
-"""Public RCCS representative; air-path physics belongs to Role 4."""
+"""RCCS public API."""
 from .rccs import RCCS
 
 __all__ = ["RCCS"]

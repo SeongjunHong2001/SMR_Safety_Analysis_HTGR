@@ -1,7 +1,7 @@
-"""밸브 (Role 2): 체크·차단·제어 밸브 두 포트 장치 (체적 없음).
+"""밸브: 체크·차단·제어 밸브 두 포트 장치 (체적 없음).
 
 상태  ``{name}.x`` 개도 [-] (differential). 포트 ``helium_inlet``/``helium_outlet`` (유량은 장치로 들어오면 양수).
-잔차
+residual
     질량    ṁ_in + ṁ_out = 0                                  (체적 없음 → 닫히는 동안에도 질량 보존)
     에너지  h_out,outlet − h_instream,inlet = 0, h_out,inlet − h_instream,outlet = 0   (등엔탈피, 에너지 보존)
     운동량  Δp x_e² − K̃(x) ṁ|ṁ|_s / (2 ρ A²) = 0
@@ -166,7 +166,7 @@ class Valve(Component):
              + (1.0 - w) * float(context.get(y, self._pk("helium_outlet", "h_instream"))))
         return float(he.density(p_sys, h))
 
-    # -------------------------------------------------------------- 잔차
+    # -------------------------------------------------------------- residual
     def residual(self, t, y, ydot, context):
         self._require()
         g = lambda key: float(context.get(y, key))  # noqa: E731

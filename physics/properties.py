@@ -1,4 +1,4 @@
-"""헬륨 물성 provider (Role 2).
+"""헬륨 물성 provider.
 
 ``R1HeliumProperties``는 ``interfaces.contracts.HeliumProperties``의 9개 메서드를
 OECD/NEA MHTGR-350 벤치마크 물성(R1 = NEA/NSC/R(2017)4, Table AIV.13)으로 구현한다.
@@ -7,18 +7,18 @@ OECD/NEA MHTGR-350 벤치마크 물성(R1 = NEA/NSC/R(2017)4, Table AIV.13)으�
 
 식 (SI, T [K], p [Pa], h [J/kg])
     상태방정식   rho = p / (R T)                       이상기체
-    엔탈피       h = c_p (T − T_ref),  T = T_ref + h / c_p
+    enthalpy       h = c_p (T − T_ref),  T = T_ref + h / c_p
     비열         c_p = 일정,  c_v = c_p − R
     점도         mu = a T^b
     열전도도     k = a (1 + b p) T^(c (1 − d p))      (R1의 bar 계수를 Pa로 환산해 저장)
     도함수       drho/dp|_h = 1 / (R T),  drho/dh|_p = −p / (R T² c_p)
 
-엔탈피 기준 온도 ``T_ref``의 기본값은 변수표 ``T_he_enthalpy_ref`` 제안값 0 K다.
+enthalpy 기준 온도 ``T_ref``의 기본값은 변수표 ``T_he_enthalpy_ref`` 제안값 0 K다.
 기준을 바꿔도 같은 (p, T)의 밀도·물성은 변하지 않는다.
 
 입력 정의역
     p > 0, T > 0이 아니면 (또는 값이 유한하지 않으면) 해당 원소에 NaN을 돌려준다.
-    Newton 선탐색은 비유한 잔차를 거부하므로, 시도 상태가 잠시 비물리 영역으로 가도
+    Newton 선탐색은 비유한 residual을 거부하므로, 시도 상태가 잠시 비물리 영역으로 가도
     예외로 적분이 멈추지 않는다.
     문서화된 적용 범위(``valid_T_K``, ``valid_p_Pa``)를 벗어난 양의 값은 그대로 계산한다.
     범위 확인은 ``in_valid_range``/``check_valid_range``로 따로 한다.
@@ -66,7 +66,7 @@ class R1HeliumProperties:
     k_b: float                    # [1/Pa]
     k_c: float
     k_d: float                    # [1/Pa]
-    T_ref: float = 0.0            # 엔탈피 영점 온도 [K]
+    T_ref: float = 0.0            # enthalpy 영점 온도 [K]
     valid_T_K: tuple = DEFAULT_VALID_T_K
     valid_p_Pa: tuple = DEFAULT_VALID_P_PA
     source: str = "R1 Table AIV.13"
@@ -127,7 +127,7 @@ class R1HeliumProperties:
         value[bad] = np.nan
         return _out(value)
 
-    # ------------------------------------------------- HeliumProperties 계약
+    # ------------------------------------------------- HeliumProperties 규칙
     def temperature(self, p, h):
         p, T, bad = self._p_T(p, self._T_from_h(h))
         return self._mask(T, bad)

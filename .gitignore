@@ -1,13 +1,43 @@
 __pycache__/
 .pytest_cache/
+.ruff_cache/
 *.pyc
 .venv/
-output/results/*.csv
-output/results/*.json
-output/logs/*
-output/figures/*
-output/transient_cases/
-outputs/
-!output/results/.gitkeep
-!output/logs/.gitkeep
-!output/figures/.gitkeep
+# Calculated results and document build intermediates (all nested runs).
+/output/
+/outputs/
+/final_project_example/outputs/
+node_modules/
+
+# Documentation artifacts and their source materials stay on the local PC.
+# Share only the input/model guides and canonical CSV registries.
+/docs/*
+!/docs/config_schema.md
+!/docs/model.md
+!/docs/variable_registry.csv
+!/docs/equation_registry.csv
+*.docx
+*.xlsx
+*.pdf
+
+# Local document generation, review, and document-only tests.
+/scripts/build_code_guide.py
+/scripts/build_node_review.py
+/scripts/build_scenario_manual.py
+/scripts/check_terminology.py
+/scripts/code_guide_content.py
+/scripts/compare_variable_registry.py
+/scripts/export_model.py
+/scripts/finalize_model_workbook.py
+/scripts/model_equations.py
+/scripts/render_model_workbook.mjs
+/scripts/verify_code_guide.ps1
+/scripts/verify_node_review.ps1
+/scripts/word_math.py
+/tests/contracts/test_variable_registry_sync.py
+/tests/integration/test_model_export.py
+/requirements-docs.local.txt
+
+~$*
+*.tmp
+*.linked.xlsx

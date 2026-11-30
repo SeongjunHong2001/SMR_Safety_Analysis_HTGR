@@ -11,7 +11,7 @@ SG 모델 단계
           헬륨에서 전열관으로의 열전달은 지정 관벽 온도와 유효 열전달계수를 사용하는 축약 모델로 계산한다.
           SG 2차측 물·증기 유동과 상변화는 계산 범위에 포함하지 않는다.
           2차측 객체가 없으므로 네 번째 열률(to_secondary)은 계통 밖 외부 경계로 가는 열이다 (출력 sg.external.Q_removed).
-결합 객체가 상태·잔차를 가지면 (예: SG-R h_ref 정상 보정) register/residual/residual_ids/residual_scales를 함께 부른다.
+결합 객체가 상태·residual을 가지면 (예: SG-R h_ref 정상 보정) register/residual/residual_ids/residual_scales를 함께 부른다.
 """
 from __future__ import annotations
 

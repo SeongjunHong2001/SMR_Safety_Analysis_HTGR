@@ -1,7 +1,7 @@
-"""Role 4 SG 헬륨 측.
+"""SG 헬륨 측.
 
-``HeliumSide`` 계약과 ``SGHeliumSide`` 구현. SG He 측(shell, 하향 유동)을 1D 유한체적 유로로 둔다
-(팀 보고서 [2] 파트 B 커널, Role 2 ``Piping``을 그대로 쓴다).
+``HeliumSide`` 규칙과 ``SGHeliumSide`` 구현. SG He 측(shell, 하향 유동)을 1D 유한체적 유로로 둔다
+(팀 보고서 [2] 파트 B 커널, ``Piping``을 그대로 쓴다).
 
 geometry.yaml ``heat_exchanger.helium_side``:
     elevation_profile_m (10,)  셀 경계 고도 (FSH 1셀 + EES 8셀, FSH–EES 간격은 FSH 셀에 포함, [제안])
@@ -11,7 +11,7 @@ geometry.yaml ``heat_exchanger.helium_side``:
     hydraulic_diameter_m       4 × 자유체적 / 관 외면적 [계산] 0.0577 m. ``hydraulic_diameter_m`` 인자가 있으면 그것을 쓴다
     면적 선택 순서: flow_area_m2 인자 → mean_flow_area_m2 → shell_flow_area_total_m2.
     (최소 면적을 1D 면적으로 쓰면 He 재고량이 자유체적보다 작아지므로 쓰지 않는다.)
-포트 helium_inlet (SG 입구, 노드 300 쪽), helium_outlet (330 쪽). 열률은 상위 HeatExchanger가 heat_rate로 넘긴다.
+포트 helium_inlet (SG 입구, 노드 300 쪽), helium_outlet (330 쪽). 열전달률은 상위 HeatExchanger가 heat_rate로 넘긴다.
 """
 from __future__ import annotations
 
@@ -73,7 +73,7 @@ class SGHeliumSide:
         self.name = name
         self.n = n
 
-    # 상위 HeatExchanger 계약
+    # 상위 HeatExchanger 규칙
     def register(self, registry):
         self.pipe.register(registry)
 

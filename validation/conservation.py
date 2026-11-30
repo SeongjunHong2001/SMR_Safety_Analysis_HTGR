@@ -1,7 +1,7 @@
-"""전역 보존 진단 (Role 5).
+"""전역 보존 진단.
 
 ``balance_residual``은 단순 산술 유틸리티다. 아래 함수들은 builder가 만든 실제 계통(BuiltSystem)에서
-전역 질량·에너지를 진단한다. 진단값이며 과도 잔차식에 들어가지 않는다 (국부 질량·에너지식이 해를 정한다).
+전역 질량·에너지를 진단한다. 진단값이며 과도 residual 식에 들어가지 않는다 (국부 질량·에너지식이 해를 정한다).
 
 정의 (저마하수, 운동·위치에너지 무시, h = c_p (T − T_ref))
     M_he        = Σ_i ρ(p_sys, h_i) V_i                 보존 재고 (builder.inventory: 유로 + 상태 정체 공간)
@@ -140,18 +140,22 @@ def steady_energy_balance(built, t, y) -> dict:
 # ---------------------------------------------------------------------------------------------
 # 과도 이력 수지
 # ---------------------------------------------------------------------------------------------
-def _trapezoid(values, t):
+def _trapezoid(values, t, left_limits=None):
     values, t = np.asarray(values, dtype=float), np.asarray(t, dtype=float)
-    return np.concatenate([[0.0], np.cumsum(0.5 * (values[1:] + values[:-1]) * np.diff(t))])
+    end_values = values[1:].copy()
+    for i, ti in enumerate(t[1:]):
+        if left_limits and ti in left_limits:
+            end_values[i] = left_limits[ti]
+    return np.concatenate([[0.0], np.cumsum(0.5 * (end_values + values[:-1]) * np.diff(t))])
 
 
-def transient_balance(built, t, ys, *, energy_scale_W=None) -> dict:
+def transient_balance(built, t, ys, *, energy_scale_W=None, left_limits=None) -> dict:
     """적분 이력의 전역 질량·에너지 수지 (사다리꼴 적분).
 
     질량   M(t) − M(0) − ∫ Σ ṁ_src dt,  에너지 [U_he + U_solid](t) − (0) − ∫ Σ Q_src dt
-    오차는 시간 적분·사다리꼴 근사·매끄러운 upwind 근사의 합이다. 에너지는 max|P_core| × 시간 구간으로 정규화한다
-    (energy_scale_W로 바꿀 수 있다: 출력이 0에 가까운 붕괴열 장시간 과도).
-    같은 시각이 두 번 나오는 사건 재시작 점(구간 길이 0)은 사다리꼴에서 자연히 0 폭이 된다.
+    오차는 시간 적분·사다리꼴 근사·매끄러운 upwind 근사의 합이다. 에너지는 최대 경계 열전달률(최소 1 W) × 시간으로
+    정규화한다 (energy_scale_W로 바꿀 수 있다). 사건 재시작 점은 같은 시각이 두 번 나와 폭 0 구간이 되고,
+    left_limits {t: y(t⁻)}를 주면 그 앞 구간 끝값을 좌극한으로 쓴다 (점프를 앞 구간으로 번지게 하지 않음).
     """
     t = np.asarray(t, dtype=float)
     M = np.array([helium_mass(built, ti, yi) for ti, yi in zip(t, ys)])
@@ -159,25 +163,30 @@ def transient_balance(built, t, ys, *, energy_scale_W=None) -> dict:
     E = np.array([helium_energy(built, ti, yi) + solid_energy(built, ti, yi) for ti, yi in zip(t, ys)])
     rates = [boundary_rates(built, ti, yi) for ti, yi in zip(t, ys)]
     net = np.array([r["net_W"] for r in rates])
-    P = np.array([r["core_power_W"] for r in rates])
-    mass_err = M - M[0] - _trapezoid(m_src, t)
-    energy_err = E - E[0] - _trapezoid(net, t)
+    left_net, left_mass = {}, {}
+    for ti, yi in (left_limits or {}).items():
+        before = np.nextafter(float(ti), -np.inf)
+        left_net[ti] = boundary_rates(built, before, yi)["net_W"]
+        left_mass[ti] = boundary_mass_flux(built, before, yi)
+    mass_err = M - M[0] - _trapezoid(m_src, t, left_mass)
+    energy_err = E - E[0] - _trapezoid(net, t, left_net)
     span = max(float(t[-1] - t[0]), 1e-30)
-    scale = float(energy_scale_W) if energy_scale_W else float(np.max(np.abs(P))) or 1.0
+    scale = (float(energy_scale_W) if energy_scale_W else
+             max(1.0, *(abs(v) for r in rates for k, v in r.items() if k != "net_W" and isinstance(v, float))))
     e_ref = scale * span
     return {"M_he_kg": M, "U_total_J": E,
             "mass_error_rel_max": float(np.max(np.abs(mass_err)) / M[0]),
             "energy_error_rel_max": float(np.max(np.abs(energy_err)) / e_ref),
             "energy_error_rel_end": float(abs(energy_err[-1]) / e_ref),
-            "mass_error_kg": mass_err, "energy_error_J": energy_err,
-            "mass_source_integral_kg": float(_trapezoid(m_src, t)[-1]),
+            "mass_error_kg": mass_err, "energy_error_J": energy_err, "energy_reference_J": e_ref,
+            "mass_source_integral_kg": float(_trapezoid(m_src, t, left_mass)[-1]),
             **species_balance(built, t, ys),
-            "energy_source_integral_J": float(_trapezoid(net, t)[-1])}
+            "energy_source_integral_J": float(_trapezoid(net, t, left_net)[-1])}
 
 
 def species_balance(built, t, ys) -> dict:
     """물 유입 성분 수지: Σ w_k M (t) − ∫ S_k dt − ∫ (방출 성분) (전역 조성)."""
-    comp = built.parts.get("composition")
+    comp = getattr(built, "parts", {}).get("composition")   # built=None: 단위 시험의 대체 수지 함수
     if comp is None:
         return {}
     ctx = built.system.context

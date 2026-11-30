@@ -1,4 +1,4 @@
-"""Role 5 압력손실 K 보정 (S0 system_loop 정상해, 보고서 식 7).
+"""압력손실 K 보정 (S0 system_loop 정상해, 보고서 식 7).
 
 목표 (geometry.yaml ``pressure_loss_calibration.segments``, PSID R19 Table 5.3-5 설계손실)
     구간마다 비가역 손실 Δp_irr = Σ(마찰 + 형상손실) = design_Pa. 정수압 ρgΔz와 가역 동압 변화(플레넘 베르누이,
@@ -9,7 +9,7 @@
     (우회 유량은 분율식과 dp_bypass_cal이 정한다).
 갱신 (식 7)
     K_j ← K_j + (Δp_target − Δp_irr) / q_j,   q_j = ṁ|ṁ| / (2 ρ A²) (K 면, 대표 유로)
-    저마하수 모델에서 밀도는 p_sys와 엔탈피로만 정해지고 순환기 유량이 지정이라, 비노심 구간은 한 번에 맞는다.
+    저마하수 모델에서 밀도는 p_sys와 enthalpy로만 정해지고 순환기 유량이 지정이라, 비노심 구간은 한 번에 맞는다.
     노심은 평균·고온 유로 분배가 조금 바뀌어 두세 번 반복한다.
 손실 배정
     유로 면의 마찰과 내부 면 형상손실 → 그 노드의 구간 (목록에 없는 노드는 출구 연결부의 구간),
@@ -179,7 +179,7 @@ def with_junction_k(inputs: ScenarioInputs, K: dict) -> ScenarioInputs:
     geo = copy.deepcopy(inputs.geometry)
     for j, v in K.items():
         geo["junctions"][j]["K_form"] = float(v)
-    return dataclasses.replace(inputs, geometry=geo)
+    return dataclasses.replace(inputs, geometry=geo, calibrated_junctions=tuple(sorted(K)))
 
 
 def station_pressures(built, y):

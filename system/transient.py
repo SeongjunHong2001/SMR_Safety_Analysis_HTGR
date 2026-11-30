@@ -1,9 +1,9 @@
-"""과도 실행기 (Role 5): 정상 초기화 → 정상→과도 이전 → 사건·신호 꺾임점마다 끊어 적분 → 보존·범위 판정 → 출력.
+"""과도 실행기: 정상 초기화 → 정상→과도 이전 → 사건·신호 꺾임점마다 끊어 적분 → 보존·범위 판정 → 출력.
 
 흐름
     1. load_inputs(과도 시나리오) — 조건은 initial_condition(S0)을 overrides로 이어받는다
     2. build_system(mode="steady") → solve_steady (희소 Newton) → steady_parameters (보정값·기준온도)
-    3. build_system(mode="transient", calibrated=…) → transfer_state(이름별) → ydot = 0 잔차 재확인 (verify_steady)
+    3. build_system(mode="transient", calibrated=…) → transfer_state(이름별) → ydot = 0 residual 재확인 (verify_steady)
     4. 적분 구간: [0, t_end]를 신호 꺾임점·사건 시각으로 나눈다. 구간 시작마다 일치 초기화로 재시작한다
        (미분 상태 = 저장 열·질량 상태는 그대로, 대수 상태와 모든 변화율은 다시 푼다). DASSL 이력은 구간마다 새로 시작.
     5. 사건: time_s(정해진 시각) 또는 trigger(출력이 below/above 값을 지남, delay_s 지연). 조건 사건은 수용 스텝에서
@@ -53,7 +53,7 @@ class TransientSettings:
     max_steps: int = 200_000
     output_every: int = 1                    # 수용 스텝 n개마다 출력 (CSV)
     energy_scale_W: float | None = None
-    newton_rtol: float = 1.0e-8              # BDF 보정 Newton (척도 잔차). 일치 초기화 허용 = rtol + atol
+    newton_rtol: float = 1.0e-8              # BDF 보정 Newton (척도 residual). 일치 초기화 허용 = rtol + atol
     newton_atol: float = 1.0e-8
     jacobian_reuse: bool = True              # 수정 Newton (LU 재사용, solvers/dassl.py)
 
@@ -153,8 +153,8 @@ class TransientResult:
 def restart_initialize(system, t, y, mask, scales, pattern, newton, *, passes=4):
     """사건·꺾임점 재시작 일치 초기화: 미분 상태 고정, 대수 상태·변화율 풀이.
 
-    Newton 수렴 기준이 첫 잔차에 비례(atol + rtol·max(1, r0))하므로, 불연속 직후 큰 r0에서는 느슨하게 멈춘다.
-    직전 해에서 다시 시작해 r0를 줄이며 반복해 척도 잔차가 atol + rtol 아래로 내려가게 한다.
+    Newton 수렴 기준이 첫 residual에 비례(atol + rtol·max(1, r0))하므로, 불연속 직후 큰 r0에서는 느슨하게 멈춘다.
+    직전 해에서 다시 시작해 r0를 줄이며 반복해 척도 residual이 atol + rtol 아래로 내려가게 한다.
     """
     z_order = np.concatenate([np.flatnonzero(~mask), np.flatnonzero(mask)])
     pat = None if pattern is None else pattern[:, z_order]

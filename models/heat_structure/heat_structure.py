@@ -1,10 +1,10 @@
-"""1D 다층 열구조체 (Role 4): 원통 반경 방향 또는 평판, 축방향 셀마다 독립된 두께 방향 격자.
+"""1D 다층 열구조체: 원통 반경 방향 또는 평판, 축방향 셀마다 독립된 두께 방향 격자.
 
 용도: HS-09 하부 플레넘 바닥(세라믹 타일 + MCSS)·RPV 하부헤드, HS-10 UPTPS·상부헤드, HS-11 hot duct 벽·단열층,
       HS-13 SG 용기, 다절점 RPV 측벽(HS-07, 단일 노드 ``Vessel``과 비교용).
 
 상태  ``{name}.T`` (n_axial, n_nodes) differential [K]. 두께 방향 노드는 층별 등간격 유한체적 중심.
-잔차  C_ij Ṫ_ij − Σ 두께 방향 전도 − 축방향 전도(선택) − 표면 링크 열률 = 0     (C = ρ c_p(T) V)
+residual  C_ij Ṫ_ij − Σ 두께 방향 전도 − 축방향 전도(선택) − 표면 링크 열률 = 0     (C = ρ c_p(T) V)
 표면  안쪽(노드 0)·바깥쪽(노드 n−1). ThermalLink 열률(context.heat_rates)만 받는다. 링크 전달함수는
       ``surface_temperature``(노드 온도)와 ``surface_conductance``(노드 중심 → 표면 반 셀 전도 컨덕턴스 W/K)로
       표면 온도를 직렬 저항으로 계산한다 (``FluidSurfaceLink``, ``RadiationToBoundaryLink``).
@@ -209,7 +209,7 @@ class HeatStructure(Component):
                 q[:, j] += r
         return q
 
-    # -------------------------------------------------------------- 잔차
+    # -------------------------------------------------------------- residual
     def residual(self, t, y, ydot, context):
         self._require()
         T = np.asarray(context.get(y, self.T_key), dtype=float).reshape(self.n_axial, self.n_nodes)

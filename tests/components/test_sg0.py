@@ -1,4 +1,4 @@
-"""Role 4 SG-0 (일정 온도 물 열침원) 단독 시험: SGHeliumSide·NoStorageWall·FixedTemperatureWaterSink·SG0Coupling."""
+"""SG-0 (일정 온도 물 heat sink) 단독 시험: SGHeliumSide·NoStorageWall·FixedTemperatureWaterSink·SG0Coupling."""
 import copy
 from pathlib import Path
 
@@ -76,7 +76,7 @@ def test_inputs_are_explicit():
 
 
 def test_fixed_U_matches_discrete_analytic_solution():
-    # 셀 값 열침원 + 1차 상류: T_i = (ṁ c_p T_{i−1} + U A_i T_w) / (ṁ c_p + U A_i)
+    # 셀 값 heat sink + 1차 상류: T_i = (ṁ c_p T_{i−1} + U A_i T_w) / (ṁ c_p + U A_i)
     sg, he_side, sink = make_sg(U=421.5)
     system = SystemAssembly([sg, Boundaries(sg.ports(), 959.15)])
     y, _ = solve_steady_state(system.residual, 0.0, system.registry.initial_state(),

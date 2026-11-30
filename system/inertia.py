@@ -1,4 +1,4 @@
-"""유체 관성 연결 (Role 5): 독립 루프마다 루프 유량 상태 하나 (conditions.<c>.fluid_inertia: true).
+"""유체 관성 연결: 독립 루프마다 루프 유량 상태 하나 (conditions.<c>.fluid_inertia: true).
 
 저마하수 DAE에서 면 유량을 모두 미분 상태로 두면 (기존 delta_inert) 체적 질량식이 미분 상태끼리를 묶어 지수 2가 된다.
 그래서 관성은 계통 그래프의 독립 루프 수만큼만 미분 상태로 둔다.

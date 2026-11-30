@@ -1,4 +1,4 @@
-"""Role 5 생산용 builder: config YAML → SystemAssembly.
+"""시스템 조립용 builder: config YAML → SystemAssembly.
 
 입력 (모두 명시적. 코드 안에 숨은 기본 수치를 두지 않는다)
     config/geometry.yaml, config/operation.yaml, config/scenarios/<scenario>.yaml 의 conditions.<condition>
@@ -34,9 +34,9 @@
 정상 → 과도    build_system(mode="steady")의 보정 미지수(SG-0 U, SG-R h_ref, 순환기 speed0·drive_torque0, 노심 반응도
                기준온도, 우회 K_cal)를 ``steady_parameters``가 모아 mode="transient"의 ``calibrated``로 넘긴다.
 제외·문서화    대체 상태방정식(실기체), 다중 상관식 선택, 해법 대체(pseudo-transient 등)는 이번 구현에서 제외한다
-               (BuiltSystem.exclusions, docs/transient_models.md).
+               (BuiltSystem.exclusions, docs/model.md).
 
-시험용 조립(tests/fixtures)과 분리된 생산 진입점이다. 실행 흐름은 system/simulation.py·system/transient.py가 묶는다.
+시험용 조립(tests/fixtures)과 분리된 실제 해석의 진입점이다. 실행 흐름은 system/simulation.py·system/transient.py가 묶는다.
 """
 from __future__ import annotations
 
@@ -71,6 +71,7 @@ from system.boundaries import FixedSystemPressure, PortBoundary
 from system.connections import StreamJunction
 from system.inventory import total_helium_inventory
 from system.signals import SignalBank
+from system.scenarios import resolve_scenario_path, scenario_key
 
 ROOT = Path(__file__).resolve().parents[1]
 MODES = ("steady", "transient")
@@ -122,8 +123,9 @@ class ScenarioInputs:
     operation: dict
     scenario: dict
     condition: dict
-    files: dict
-    assumptions: tuple = ()
+    files: dict                       # 역할 → ROOT 기준 상대 경로 문자열
+    assumptions: tuple = ()           # (Assumption, ...)
+    calibrated_junctions: tuple = ()   # only these fitted K values are excluded from the input fingerprint
     base_condition: dict | None = None      # 과도 조건이 이어받은 S0 조건 (지문·보정 기준)
     base_name: str | None = None            # "<S0 시나리오>/<조건>"
 
@@ -189,8 +191,10 @@ def _deep_merge(base: dict, over: dict) -> dict:
 def load_inputs(scenario="steady_state", condition=None, *, config_dir=None, assumptions=()) -> ScenarioInputs:
     """시나리오·조건과 config를 읽고, 넘긴 assumptions 파일로 null 입력만 채운다."""
     config_dir = Path(config_dir) if config_dir is not None else ROOT / "config"
+    scenario_path = resolve_scenario_path(scenario, config_dir)
+    scenario = scenario_key(scenario_path, config_dir)
     paths = {"geometry": config_dir / "geometry.yaml", "operation": config_dir / "operation.yaml",
-             "scenario": config_dir / "scenarios" / f"{scenario}.yaml"}
+             "scenario": scenario_path}
     geometry = copy.deepcopy(_load_yaml(paths["geometry"]))
     operation = copy.deepcopy(_load_yaml(paths["operation"]))
     scen = _load_yaml(paths["scenario"])
@@ -203,7 +207,7 @@ def load_inputs(scenario="steady_state", condition=None, *, config_dir=None, ass
     if cond.get("initial_condition"):
         base_name = str(cond["initial_condition"])
         b_scen, _, b_cond = base_name.partition("/")
-        b_path = config_dir / "scenarios" / f"{b_scen}.yaml"
+        b_path = resolve_scenario_path(b_scen, config_dir)
         b_conds = (_load_yaml(b_path).get("conditions") or {})
         if b_cond not in b_conds:
             raise KeyError(f"{_rel(paths['scenario'])}: initial_condition {base_name!r} not found")
@@ -213,7 +217,7 @@ def load_inputs(scenario="steady_state", condition=None, *, config_dir=None, ass
         paths["initial_condition"] = b_path
     applied: list[Assumption] = []
     files = {k: _rel(p) for k, p in paths.items()}
-    calibrations, fingerprints = [], []
+    calibrations, fingerprints, calibrated_junctions = [], [], set()
     for i, a in enumerate(assumptions or ()):
         a = Path(a)
         a = a if a.is_absolute() else ROOT / a
@@ -235,6 +239,7 @@ def load_inputs(scenario="steady_state", condition=None, *, config_dir=None, ass
             files[f"calibration[{i}]"] = source
             calibrations.append((source, tuple(meta.get("depends_on_assumptions") or ())))
             fingerprints.append((source, meta.get("input_fingerprint")))
+            calibrated_junctions.update((data.get("geometry") or {}).get("junctions") or {})
             basis = (meta.get("basis") or {}).get("condition")
             basis_cond = base_name.split("/", 1)[1] if base_name else condition
             if basis is not None and basis != basis_cond:
@@ -247,9 +252,11 @@ def load_inputs(scenario="steady_state", condition=None, *, config_dir=None, ass
         if missing:
             raise ValueError(f"{source} was calibrated with {missing}; load those assumption files too")
     inputs = ScenarioInputs(scenario, condition, geometry, operation, scen, cond, files, tuple(applied),
-                            base_condition=base_cond, base_name=base_name)
+                            tuple(sorted(calibrated_junctions)), base_condition=base_cond, base_name=base_name)
     if calibrations:
-        current = input_fingerprint(geometry, operation, inputs.fingerprint_condition)
+        # 보정 K는 그 K를 만든 입력에서만 유효하다. 적용 전에 유효 입력값 지문을 대조한다
+        current = input_fingerprint(geometry, operation, inputs.fingerprint_condition,
+                                    calibrated_junctions=calibrated_junctions)
         for source, expected in fingerprints:
             _check_calibration_fingerprint(source, expected, current)
     return inputs
@@ -258,8 +265,8 @@ def load_inputs(scenario="steady_state", condition=None, *, config_dir=None, ass
 # =====================================================================
 # 유효 입력값 지문 (K 보정 파일 검증)
 # =====================================================================
-FINGERPRINT_VERSION = 2
-_CONDITION_DOC_KEYS = ("description", "outputs", "comparison", "acceptance")
+FINGERPRINT_VERSION = 3
+_CONDITION_DOC_KEYS = ("description", "outputs", "comparison", "acceptance")   # 풀이에 쓰지 않는 설명·비교 항목
 
 
 def _fingerprint_scope(geometry, operation, condition):
@@ -338,12 +345,19 @@ def _digest(obj) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def input_fingerprint(geometry, operation, condition) -> dict:
-    """주석·개행·수 표기에 영향받지 않는 유효 입력값 지문 (부분별 SHA-256과 전체 SHA-256)."""
+def input_fingerprint(geometry, operation, condition, *, calibrated_junctions=()) -> dict:
+    """주석·개행·수 표기에 영향받지 않는 유효 입력값 지문.
+
+    부분: geometry(보정 대상 K_form과 meta 제외), operation(meta·reference 제외), condition(설명·비교 항목 제외),
+    helium_properties(참조 파일의 helium 절), solid_properties(참조 파일 전체). 가정 파일로 채운 값은 이미
+    geometry·operation에 들어 있으므로 함께 들어간다. 보정 대상 밖 K_form은 입력으로 포함한다.
+    geometry·operation은 먼저 ``_fingerprint_scope``로 기준(정상) 조건이 쓰는 입력만 남긴다 (판 3).
+    부분별 SHA-256과 전체 SHA-256을 돌려준다.
+    """
     geo, operation = _fingerprint_scope(geometry, operation, condition)
     geo.pop("meta", None)
-    for j in (geo.get("junctions") or {}).values():
-        if isinstance(j, dict):
+    for name, j in (geo.get("junctions") or {}).items():
+        if isinstance(j, dict) and (name in calibrated_junctions or j.get("K_form") is None):
             j.pop("K_form", None)
     op = {k: v for k, v in operation.items() if k not in ("meta", "reference")}
     cond = {k: v for k, v in condition.items()
@@ -372,7 +386,8 @@ def _check_calibration_fingerprint(source, expected, current):
 
 
 def fingerprint_of(inputs: "ScenarioInputs") -> dict:
-    return input_fingerprint(inputs.geometry, inputs.operation, inputs.fingerprint_condition)
+    return input_fingerprint(inputs.geometry, inputs.operation, inputs.fingerprint_condition,
+                             calibrated_junctions=inputs.calibrated_junctions)
 
 
 def _get(mapping, dotted):
@@ -756,7 +771,7 @@ def _bp_merge(a, b):
 # =====================================================================
 @dataclass
 class BalanceTerms:
-    """전역 보존 진단 항 (진단값, 잔차식에 들어가지 않음).
+    """전역 보존 진단 항 (진단값, residual식에 들어가지 않음).
 
     energy_sources  이름 → f(t, y) [W], 계통 밖 → 안 양수 (노심 출력, 순환기 축일, SG·RCCS·SCHE 제거(음수) 등)
     mass_sources    이름 → f(t, y) [kg/s], 계통 안으로 양수 (개방 경계, 파단(음수), 주입)
@@ -779,9 +794,9 @@ class BuiltSystem:
     connections: tuple
     model_assumptions: tuple = ()
     p_sys_owner: str = ""
-    replaced_residual_id: str | None = None
-    assumptions_used: tuple = ()
-    k_form: dict = field(default_factory=dict)
+    replaced_residual_id: str | None = None      # 정상 조건 설정에서 바뀐 질량식 ID
+    assumptions_used: tuple = ()                 # 이 영역에 해당하는 Assumption (나머지는 영역 밖이라 미사용)
+    k_form: dict = field(default_factory=dict)   # 적용한 연결부 K_form 증분
     signals: SignalBank = field(default_factory=SignalBank)
     actions: dict = field(default_factory=dict)
     balance: BalanceTerms = field(default_factory=BalanceTerms)
@@ -916,16 +931,26 @@ def _rate_sum(keys):
     return heat
 
 
-def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None, calibrated=None) -> BuiltSystem:
+def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None, calibrated=None,
+                 control_inputs=None) -> BuiltSystem:
     """``inputs``의 조건을 Component로 조립한다.
 
     mode="steady"     정상 초기화용: 폐루프 기준압(또는 재고량) 폐합, 보정 미지수 (SG U·h_ref, 순환기, 우회 K)
     mode="transient"  과도용: 원래 질량식, ``calibrated``(steady_parameters 결과)로 보정값 고정
     U_sg              (호환) SG-0 U — calibrated['sg.secondary.U_overall']와 같다
     power             (호환) specified_total 총출력 [W] 상수 또는 t → W 함수
+    control_inputs    사건 실행기(system/events.py) 입력: 'core.power' → power,
+                      'main_circulator.mass_flow' → 유량 지정 순환기의 유량 신호
     """
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
+    control_inputs = control_inputs or {}
+    unknown = set(control_inputs) - {'core.power', 'main_circulator.mass_flow'}
+    if unknown:
+        raise ValueError(f'Unsupported control inputs: {sorted(unknown)}')
+    if power is not None and 'core.power' in control_inputs:
+        raise ValueError('Conflicting power and control_inputs.core.power')
+    power = control_inputs.get('core.power', power)
     calibrated = dict(calibrated or {})
     if U_sg is not None:
         calibrated["sg.secondary.U_overall"] = float(U_sg)
@@ -934,9 +959,14 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
         raise MissingInputsError(inputs.scenario_name, inputs.condition_name, missing)
     geo, op, cond = inputs.geometry, inputs.operation, inputs.condition
     sf, cpath = inputs.files["scenario"], f"conditions.{inputs.condition_name}"
+    _require_mode_values(cond, "reactor.power_mode", ("specified_total", "fission_plus_decay"), sf, cpath)
+    _require_mode_values(cond, "shutdown_cooling_operating", (False, True), sf, cpath)
     steady = mode == "steady"
     closed = inputs.closed_loop
     units, unit_of = _units(inputs)
+    if cond.get("shutdown_cooling_operating") and not any(u.group == "scs" for u in units.values()):
+        raise NotImplementedError(f"{sf}: {cpath}.shutdown_cooling_operating = True needs the SCS nodes "
+                                  "(geometry scs.nodes) in domain.nodes")
     conns = _connections(inputs, units, unit_of)
     he, sp = _properties(inputs)
     if cond.get("water_ingress"):
@@ -957,9 +987,19 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
         _require_mode_values(cond, "pressure_closure.type", ("pressure", "inventory"), sf, cpath)
         m = float(cond["circulator"]["mass_flow_kg_s"])
         p0 = float(cond["pressure_closure"]["pressure_Pa"])
+        # S0 uses the prescribed operating flow as the heat-law reference.
+        # Duplicate operating heat declarations must agree, never be ignored.
+        q_circ = float(cond["circulator"].get("heat_to_helium_W", op["compressor"]["rated_heat_to_helium_W"]))
+        if not np.isfinite(q_circ) or q_circ < 0:
+            raise ValueError(f"{sf}: {cpath}.circulator.heat_to_helium_W must be finite and nonnegative")
+        if q_circ != float(op["compressor"]["rated_heat_to_helium_W"]):
+            raise ValueError(f"{sf}: {cpath}.circulator.heat_to_helium_W differs from "
+                             f"{inputs.files['operation']} compressor.rated_heat_to_helium_W")
     else:
         m = float(_signal0(cond["inlet_boundary"]["mass_flow_kg_s"]))
         p0 = float(_signal0(cond["outlet_boundary"]["pressure_Pa"]))
+    if not np.isfinite(m) or m <= 0 or not np.isfinite(p0) or p0 <= 0:
+        raise ValueError(f"{sf}: S0 mass flow and absolute pressure must be positive and finite")
     order = _flow_order(units, conns)
     stations = _station_temperatures(op)
     if not closed:
@@ -1117,7 +1157,8 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
             if unit.group == "scs":
                 comps[key] = bp.make_scs_circulator(ctx, key, ini(key))
             else:
-                comps[key] = bp.make_main_circulator(ctx, key, ini(key), m)
+                comps[key] = bp.make_main_circulator(ctx, key, ini(key), m,
+                                                     m_dot_set=control_inputs.get('main_circulator.mass_flow'))
             ctx.balance.energy_sources[f"{key}_heat_W"] = (
                 lambda t, y, k=key: float(ctx.system().outputs(t, y)[f"{k}.Q_to_helium"]))
         elif unit.kind == "core":
@@ -1161,6 +1202,13 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
             if bypass == "type_I_fixed_fraction":
                 ctx.model_assumptions.append("우회 유량 Type I 고정 분율 11 % (R1 Table I.11, calibrated_parallel과 비교용)")
         elif unit.kind == "sg":
+            level = _get(cond, "sg_heat_sink.model_level")
+            _require_mode_values(cond, "sg_heat_sink.model_level", ("SG-0", "SG-R"), sf, cpath)
+            if level == "SG-0":
+                _require_mode_values(cond, "sg_heat_sink.mode", ("fixed_temperature_liquid_water",), sf, cpath)
+                _require_mode_values(cond, "sg_heat_sink.calibrate", ("overall_U_W_m2K",), sf, cpath)
+            if set(cond["sg_heat_sink"].get("nodes") or ()) != set(unit.node_ids):
+                raise NotImplementedError(f"{sf}: {cpath}.sg_heat_sink.nodes must include all SG helium cells")
             sg_he = SGHeliumSide(geo, he, initial=ini(key), name="sg.helium", inlet=end(key, "inlet"),
                                  outlet=end(key, "outlet"))
             comps[key] = bp.make_sg(ctx, sg_he, m)
@@ -1547,7 +1595,7 @@ def _injection_enthalpy(ctx):
 # 조립 후 검사
 # =====================================================================
 def validate_built(built: BuiltSystem, connection_objects=()):
-    """p_sys 단일 소유, 정상 폐합 ID, 미연결 유체 포트를 검사한다 (SystemAssembly 검사에 더해)."""
+    """p_sys 단일 소유, 정상 조건 설정 ID, 미연결 유체 포트를 검사한다 (SystemAssembly 검사에 더해)."""
     system = built.system
     reg = system.registry
     p_names = [n for n in reg.names if n == "p_sys"]

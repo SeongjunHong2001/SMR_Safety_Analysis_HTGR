@@ -1,8 +1,8 @@
-"""Plenum 저장량과 열에너지 (Role 2, mode_plenum = finite_volume).
+"""Plenum 저장량과 열에너지 (mode_plenum = finite_volume).
 
 0D 유한체적 플레넘. 셀 하나(h_he 미분, p_fluid_cell 대수)와 실제 접속 수만큼의 포트 ``helium_ports[i]``를 가진다.
 
-잔차 (팀 보고서 [2] 파트 B §3.2, docs/interface_spec.md §5)
+residual (팀 보고서 [2] 파트 B §3.2, docs/model.md)
     질량   V(ρ_p ṗ_sys + ρ_h ḣ) − Σ_i ṁ_i = 0                        (ṁ_i: 포트 i 유입 양수)
     에너지 ρVḣ − Vṗ_sys + Σ_i s⁺(ṁ_i)(h − h_instream,i) − Q = 0      (s⁺: 매끄러운 유입량 max(ṁ, 0))
     포트 i (2개): p_port,i − [p + ρ g (z_ref − z_i)] = 0,  h_outflow,i − h = 0
@@ -10,7 +10,7 @@
 지정 하부 플레넘 (owns_p_sys=True)
     전역 ``p_sys``를 differential·owner ``primary_loop``로 한 번만 등록하고, 국부 기준식 R_p_ref = p − p_sys = 0을 더한다.
     정상 초기화용 인스턴스(steady_pressure_closure 지정)는 자기 질량식을 p_sys − p_sys,0 = 0으로 바꾼다
-    (보고서 D2 결정: 기준압 폐합. 과도 인스턴스는 원래 질량식을 쓴다).
+    (보고서 D2 결정: 기준압 조건 설정. 과도 인스턴스는 원래 질량식을 쓴다).
     재고량 폐합(steady_inventory_closure = f(t, y, context) → M_total − M_target [kg])을 주면 질량식을 그 식으로 바꾼다.
 혼합 기체 (물 유입)
     물성 provider가 ``composition_rate``(전역 조성 변화에 따른 ∂ρ/∂w·ẇ)를 주면 질량식에 V·(∂ρ/∂w ẇ)를 더한다
@@ -118,7 +118,7 @@ class Plenum(Component):
                                                    self._pk(i, "h_instream"), medium="helium")
                 for i in range(self.n_ports)}
 
-    # -------------------------------------------------------------- 잔차
+    # -------------------------------------------------------------- residual
     def residual(self, t, y, ydot, context):
         self._require_ready()
         he = self.properties

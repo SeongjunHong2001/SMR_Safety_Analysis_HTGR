@@ -1,4 +1,4 @@
-"""물리모델 순회는 Residual 평가 순서일 뿐 시간전진 순서가 아님."""
+"""물리모델 순회는 residual 평가 순서일 뿐 시간전진 순서가 아님."""
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial
@@ -34,8 +34,12 @@ class SystemAssembly:
             raise ValueError("Duplicate ThermalLink heat-rate keys")
         self.trial_hooks = []          # f(t, y, context): 시도 상태를 provider에 결합 (예: 전역 혼합 조성)
         self.registry = StateRegistry()
+        self._component_columns = []
+        self.jacobian_sparsity = None
         for component in self.components:
+            start = self.registry.size
             component.register(self.registry)
+            self._component_columns.append(np.arange(start, self.registry.size))
         self.registry.freeze()
         if context is None:
             self.context = (SimulationContext(self.registry) if self.thermal_links
@@ -115,6 +119,53 @@ class SystemAssembly:
 
     def residual(self, t, y, ydot):
         return self.residual_details(t, y, ydot)[0]
+
+    def block_sparsity(self, dependencies, *, shared_states=()):
+        """Conservative F_y/F_ydot pattern from explicitly declared component dependencies.
+
+        Each residual block may read all states registered by that component,
+        its ports, shared states, and the named neighbouring components. The
+        builder must declare cross-component/provider/thermal-link reads; they
+        cannot be inferred from a derivative at a single operating point.
+        Connections may read their declared ports only.
+        """
+        names = [c.name for c in self.components]
+        if len(set(names)) != len(names) or set(dependencies) != set(names):
+            raise ValueError("block sparsity needs one dependency entry per component")
+        owned = dict(zip(names, self._component_columns))
+
+        def state_columns(keys):
+            return [i for key in keys for i in range(self.registry.spec(key).indices.start,
+                                                    self.registry.spec(key).indices.stop)]
+
+        def port_columns(ports):
+            fields = ("p", "h", "m_dot", "h_outflow", "h_instream", "T", "Q_dot")
+            return state_columns(getattr(p, f) for p in ports for f in fields if hasattr(p, f))
+
+        shared = state_columns(shared_states)
+        pattern = np.zeros((self.registry.size, self.registry.size), dtype=bool)
+        row = 0
+        for comp in self.components:
+            columns = list(owned[comp.name]) + shared + port_columns(comp.ports().values())
+            if hasattr(comp, "connected_ports"):
+                columns += port_columns(comp.connected_ports())
+            for neighbour in dependencies[comp.name]:
+                if neighbour not in owned:
+                    raise ValueError(f"unknown sparsity dependency {neighbour!r} for {comp.name}")
+                columns += list(owned[neighbour])
+            ids = comp.residual_ids()
+            if ids is None:
+                raise ValueError(f"{comp.name} must declare residual IDs for block sparsity")
+            pattern[row:row + len(ids), columns] = True
+            row += len(ids)
+        for connection in self.connections:
+            ids = connection.residual_ids()
+            columns = port_columns(self._connection_ports(connection))
+            pattern[row:row + len(ids), columns] = True
+            row += len(ids)
+        if row != self.registry.size:
+            raise ValueError("block sparsity residual count must match registry size")
+        return pattern
 
     def residual_details(self, t, y, ydot):
         """Return residual, fixed scalar IDs, and physical residual scales."""

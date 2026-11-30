@@ -1,4 +1,4 @@
-"""RCCS (Role 4).
+"""RCCS.
 
 ``RCCS0Sink``   RCCS-0 고정 온도 열침원 (독립 상태 없음). RPV 외면 → 원자로 공동 → RCCS 경계(r 4.633 m)로
                 복사와 정체 공기 전도를 한 경로로 계산하는 ThermalLink 전달 함수다 (side a = RPV, side b = 열침원).

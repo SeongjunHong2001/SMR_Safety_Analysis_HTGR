@@ -1,0 +1,152 @@
+# Rated steady initial state, followed by scheduled power reduction.
+default_condition: system_loop
+terminal:
+  calibration_files:
+    system_loop: config/calibration/s0_pressure_loss_K.yaml
+solution:
+  method: steady_then_transient
+  verification: 정상해를 교체 전 과도 residual에 ydot = 0으로 넣어 다시 확인 (docs/model.md)
+  jacobian: sparse_finite_difference
+  newton:
+    max_iter: 30
+    rtol: 1.0e-09
+    atol: 1.0e-10
+  acceptance:
+    scaled_residual_max: 1.0e-06
+    steady_energy_relative_max: 1.0e-07
+    hold_drift_scaled_max: 1.0e-06
+    hold_mass_error_rel_max: 1.0e-08
+    hold_energy_error_rel_max: 1.0e-07
+  hold_transient:
+    t_end_s: 400.0
+    dt_initial_s: 0.05
+    rtol: 1.0e-05
+    atol: 1.0e-05
+    max_step_s: 50.0
+    max_order: 5
+  transient:
+    t_end_s: 600.0
+    dt_initial_s: 0.05
+    rtol: 1.0e-05
+    atol: 1.0e-05
+    max_step_s: 5.0
+    max_order: 5
+    acceptance:
+      mass_error_rel_max: 1.0e-07
+      energy_error_rel_max: 0.001
+name: power_80_percent
+status: ready
+id: POWER_CONTROL
+description: 350 MW steady state until 400 s, ramp to 80% over 20 s, follow to 600
+  s
+conditions:
+  system_loop:
+    description: 순환기·cross duct·SG-0 heat sink를 포함한 폐루프 정격 정상상태
+    domain:
+      nodes:
+      - 100
+      - 110
+      - 120
+      - 130
+      - 140
+      - 150
+      - 200
+      - 210
+      - 220
+      - 230
+      - 240
+      - 300
+      - 310
+      - 320
+      - 330
+      - 340
+      - 350
+      heat_structures:
+      - HS-01
+      - HS-02
+      - HS-03
+      - HS-04
+      - HS-05
+      - HS-06
+      - HS-07
+      - HS-08
+      - HS-09
+      - HS-10
+      - HS-11
+      - HS-13
+      closed_junctions:
+      - J20
+      - J21
+      - J22
+      - J23
+    heat_structure_treatment:              # steady_state.yaml system_loop과 같다 (보정 기준 조건)
+      HS-09: {treatment: adiabatic, basis: missing_data,
+              reason: "MCSS·세라믹 타일 두께(M05)·하부헤드 면적·플레넘 대류 계수 미확보"}
+      HS-10: {treatment: adiabatic, basis: missing_data,
+              reason: "UPTPS 단열층·판 두께와 상부 플레넘 대류 계수 미확보"}
+      HS-11: {treatment: model}
+      HS-13: {treatment: model,
+              outer_adiabatic_reason: "SG 공동 경계 자료 없음 — 외면 단열 [가정, missing_data]"}
+    pressure_closure:
+      type: pressure
+      location: lower_plenum
+      pressure_Pa: 6337300
+      replaced_residual_id: lower_plenum.mass
+    circulator:
+      boundary_type: prescribed_mass_flow
+      mass_flow_kg_s: 157.1
+      heat_to_helium_W: 3100000
+      rotation_rate_rad_s: 649.26
+    mlsv: open
+    sg_heat_sink:
+      model_level: SG-0
+      mode: fixed_temperature_liquid_water
+      water_temperature_K: 466.15
+      nodes:
+      - 310
+      - 320
+      calibrate: overall_U_W_m2K
+      calibration_target_helium_outlet_K: 528.15
+    reactor:
+      thermal_power_W: 350000000
+      power_mode: specified_total
+      power_distribution: uniform
+    bypass_model: type_I_fixed_fraction
+    loss_calibration: geometry.pressure_loss_calibration
+    helium_properties: data/properties/r1_benchmark_properties.yaml#helium
+    rccs:
+      model_level: RCCS-0
+      boundary_temperature_K: 303.15
+    shutdown_cooling_operating: false
+    initial_guess: operation.initial_distribution
+    outputs:
+    - station_pressure_Pa
+    - station_temperature_K
+    - channel_mass_flow_kg_s
+    - circulator_pressure_rise_Pa
+    - sg_heat_removal_W
+    - rccs_heat_removal_W
+    - rpv_temperature_K
+    - helium_inventory_model_kg
+    - helium_inventory_total_estimate_kg
+    - fuel_temperature_max_K
+    comparison:
+      sg_inlet_pressure_Pa: 6320000
+      circulator_inlet_pressure_Pa: 6290000
+      circulator_pressure_rise_Pa: 91000
+      core_inlet_temperature_K: 532.15
+      sg_heat_removal_W: 352200000
+      helium_inventory_total_estimate_kg: 2585
+    acceptance:
+      rpv_temperature_max_K: 643.15
+events:
+- type: power_ramp
+  at_s: 400.0
+  duration_s: 20.0
+  target_fraction: 0.8
+study:
+  initial_state: Same 350 MW, 157.1 kg/s system_loop as steady_state.yaml
+  power_control: Prescribed smooth cosine ramp; no feedback controller or point kinetics
+  sg_U: Calibrated once at initial rated equilibrium and held fixed for the entire
+    transient
+  circulator: Prescribed 157.1 kg/s throughout; pressure rise is an output

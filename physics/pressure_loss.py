@@ -1,8 +1,8 @@
-"""1D 헬륨 유로 압력손실 항 (Role 2).
+"""1D 헬륨 유로 압력손실 항.
 
 팀 보고서 [2] 「헬륨 유동 및 열전달」 파트 B §3.2(Face 운동량식)와 파트 C §2(마찰·형상손실)를 구현한다.
 모든 함수는 Registry를 모르는 순수 계산이고 SI다. 압력 항은 Pa, 정상 유동 방향(면 유량 양수) 기준으로
-"하류 압력을 낮추는 방향"이 양수다. Face 운동량 잔차는
+"하류 압력을 낮추는 방향"이 양수다. Face 운동량 residual은
 
     R_mom,j = (p_{i+1} − p_i) + ΔP_acc + ΔP_fric + ΔP_form + ΔP_grav − ΔP_comp   (flow.momentum_residual)
 

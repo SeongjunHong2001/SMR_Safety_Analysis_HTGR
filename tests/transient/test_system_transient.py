@@ -55,7 +55,7 @@ def power_change():
 def test_power_change_prompt_jump_feedback_and_conservation(power_change):
     rep = power_change
     reg = rep.built.system.registry
-    assert rep.verification.residual_norm < 1e-6                     # 정상해가 과도 잔차 만족 (임계 초기화)
+    assert rep.verification.residual_norm < 1e-6                     # 정상해가 과도 residual 만족 (임계 초기화)
     assert "core.power.reference" in rep.verification.calibrated
     t = rep.result.t
     n = np.array([float(reg.get(y, "core.power.n")) for y in rep.result.y])

@@ -1,7 +1,7 @@
-"""경계조건 Component (Role 5·2 공용): 시간 함수 압력·온도·유량·열·주입, 파단 방출, 릴리프 밸브.
+"""경계조건 Component: 시간 함수 압력·온도·유량·열·주입, 파단 방출, 릴리프 밸브.
 
 모든 값은 상수 또는 ``system.signals`` 신호(t → 값)로 준다. 경계는 연결되지 않은 유체 포트 하나에 붙어
-StreamJunction 대신 그 포트의 잔차 2개(유량 또는 압력, 유입 stream 엔탈피)를 준다.
+StreamJunction 대신 그 포트의 residual 2개(유량 또는 압력, 유입 stream 엔탈피)를 준다.
 
 ``FlowBoundary(port, m_dot(t), T_in(t))``       포트 유량 지정 (장치로 들어오면 +) + 유입 엔탈피
 ``PressureBoundary(port, p(t), T_in(t))``       포트 압력 지정 + 역류 시 유입 엔탈피
@@ -36,7 +36,7 @@ def _sig(value, where):
 
 
 class _PortBC(Component):
-    """포트 하나에 잔차 2개를 주는 경계의 공통 부분."""
+    """포트 하나에 residual 2개를 주는 경계의 공통 부분."""
 
     def __init__(self, name, port):
         self.name = name
@@ -145,7 +145,7 @@ def ideal_gas_mass_flux(p0, T0, p_back, gamma, R, *, delta=1.0e-3):
 class BreakFlow(_PortBC):
     """파단 방출 경계. ``port``는 플레넘의 추가 포트, ``properties``는 He(혼합) 물성.
 
-    area(t) [m²] (파단 전 0), Cd [-], p_back(t) [Pa]. 잔차: 포트 유량 + ṁ_break = 0, 유입 엔탈피 = 포트 유출 엔탈피.
+    area(t) [m²] (파단 전 0), Cd [-], p_back(t) [Pa]. residual: 포트 유량 + ṁ_break = 0, 유입 엔탈피 = 포트 유출 엔탈피.
     """
 
     def __init__(self, name, port, properties, *, area, discharge_coefficient, back_pressure, p_scale=1.0e5,

@@ -1,4 +1,4 @@
-"""Role 2 compressor performance provider contract and a coefficient-explicit map.
+"""compressor performance provider interface rule and a coefficient-explicit map.
 
 검증된 MHTGR-350 주순환기 성능곡선은 아직 없다 (보고서[1] M09). 그래서 기본 계수를 두지 않고,
 ``QuadraticPerformance``는 모든 계수를 생성자에서 필수로 받는다.

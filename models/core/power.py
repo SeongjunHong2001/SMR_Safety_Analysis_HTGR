@@ -1,4 +1,4 @@
-"""Role 3 노심 출력 provider.
+"""노심 출력 provider.
 
 ``CorePower``(상태 없는 provider)와 ``StatefulCorePower``(점동특성·붕괴열 상태 소유) 계약과 구현 두 가지.
 
@@ -70,7 +70,8 @@ class PowerShape:
         if axial is None:
             raise ModelInputMissing("config/operation.yaml: missing reactor.power_distribution.axial_fraction")
         axial = np.asarray(axial, dtype=float)
-        if axial.shape != (solid.n,) or np.any(axial < 0) or not np.isclose(axial.sum(), 1.0, atol=1e-9):
+        if (axial.shape != (solid.n,) or not np.all(np.isfinite(axial)) or np.any(axial < 0)
+                or not np.isclose(axial.sum(), 1.0, atol=1e-9, rtol=0)):
             raise ValueError("power_distribution.axial_fraction must be nonnegative, sum to 1 and match the axial grid")
         channel = distribution.get("channel_fraction")
         F = distribution.get("hot_channel_peaking_factor")
@@ -93,8 +94,10 @@ class PowerShape:
             raise ModelInputMissing("config/operation.yaml: give reactor.power_distribution.channel_fraction "
                                     "or hot_channel_peaking_factor")
         channel = dict(channel)
-        if not np.isclose(sum(channel.values()), 1.0, atol=1e-6):
-            raise ValueError("power_distribution.channel_fraction must sum to 1")
+        fractions = np.asarray(list(channel.values()), dtype=float)
+        if (not np.all(np.isfinite(fractions)) or np.any(fractions < 0)
+                or not np.isclose(fractions.sum(), 1.0, atol=1e-6, rtol=0)):
+            raise ValueError("power_distribution.channel_fraction must be finite, nonnegative and sum to 1")
         for label, frac in channel.items():
             if frac > 0 and label not in heated:
                 raise ValueError(f"power fraction {frac} given to channel {label!r} that has no fuel in the solid model")
@@ -324,7 +327,7 @@ class FissionDecayCorePower:
             raise FloatingPointError("core power is not finite")
         return P * self.shape
 
-    # -------------------------------------------------------------- 잔차
+    # -------------------------------------------------------------- residual
     def residual(self, t, y, ydot, context):
         parts = []
         if self.has_kinetics:

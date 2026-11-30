@@ -1,4 +1,4 @@
-"""Assembly contract for an injected SG, using synthetic physical values only."""
+"""Assembly interface rule for an injected SG, using synthetic physical values only."""
 import numpy as np
 import pytest
 

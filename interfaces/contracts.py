@@ -1,4 +1,4 @@
-"""Provider and trial-context contracts; no physical correlations live here."""
+"""Provider interfaces and trial evaluation context; no physical correlations live here."""
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType

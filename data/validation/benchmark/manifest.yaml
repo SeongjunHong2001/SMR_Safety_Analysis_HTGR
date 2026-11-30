@@ -1,5 +1,5 @@
 # =====================================================================
-# 벤치마크 비교 자료 목록 (Role 1)
+# 벤치마크 비교 자료 목록
 # =====================================================================
 # S0 core_benchmark(config/scenarios/steady_state.yaml)와 비교할 자료의 출처·위치·조건.
 # 저작권 때문에 원문 PDF는 저장소에 넣지 않고 위치만 기록한다. 그림 값은 디지털화하지 않았다.
@@ -45,7 +45,7 @@ results:
     url: "https://www.osti.gov/biblio/1045487"
     access: public
     code: RELAP5-3D, 노심 3링(fuel ring) 모델
-    exercise: "Phase I Ex. 2, Type I 우회 (Table III에 영역별 우회분율 계 10.90 %)"
+    exercise: "Phase I Ex. 2, Type I 우회 (Table III에 영역별 우회분율 합계 10.90 %)"
     boundary_conditions: >-
       입구 압력 6.39 MPa, 출력 350 MW, 노심 입·출구 259/687 °C를 경계로 주고 유량을 구함.
       R1 Table I.8(출구 6.39 MPa, 유량 157.1 kg/s)과 다르다.

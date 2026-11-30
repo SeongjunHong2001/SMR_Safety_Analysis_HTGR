@@ -9,17 +9,17 @@ meta:
     condition: system_loop
     targets: geometry.yaml pressure_loss_calibration.segments.*.design_Pa (PSID R19
       Table 5.3-5)
-  created_utc: '2026-11-30T10:25:04+00:00'
+  created_utc: '2026-11-30T13:15:29+00:00'
   code_version:
-    commit: 9da2fb2ddb801f83f202b1103bfed874aea9cca8
+    commit: 86a37c3f3b2ed7cf022c9adfd3bc4b718efeaab0
     branch: feat/transient-models
     dirty: true
   depends_on_assumptions: []
   input_fingerprint:
-    version: 2
-    sha256: c3bfab9ae792c647d822b54e2ddb3038924af5ab80fbda2cb23233afad89364a
+    version: 3
+    sha256: 65b953d019cedc820f6853517f1ee39402b04dd3cb791b1732bd8a7d76108659
     parts:
-      geometry: b3de13e3922f280149c0c3a8ed70d87b90756a457897e3e18cb2d8cfac69da7c
+      geometry: 244f6b17de750c18ffb9f1f7e1340375af6f1fe9287156f04eef1ef6f003c1a3
       operation: a11679e9fca9d6c9163c01c0063e01a2fe921ba597d69bceffca27c7a5269c40
       condition: 405935047950d16ee42ecff3cbe54903244da8aced9f15fba64a0a4f0bdccf2f
       helium_properties: 596374f6b7e6a0168ba4966e885f644488d6b718b37e5f890a525c653dd88144

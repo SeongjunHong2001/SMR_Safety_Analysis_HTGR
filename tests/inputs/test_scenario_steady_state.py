@@ -1,4 +1,4 @@
-"""config/scenarios/steady_state.yaml (S0) 입력 검증 (Role 1).
+"""config/scenarios/steady_state.yaml (S0) 입력 검증.
 
 조건 세트 구조, 계산 영역과 연결부의 정합성(경계 누수 없음, 폐루프 닫힘),
 operation.yaml·geometry.yaml과의 값 일치, 단위 범위를 확인한다.
@@ -199,5 +199,5 @@ def test_units_and_missing_inputs():
     assert checked >= 20   # 현재 단위 키 값 22개 — 순회가 값을 놓치지 않았는지 확인
 
     for item in _s0()["missing_inputs"]:
-        assert item["item"] and item["owner"]
+        assert item["item"]
         assert set(item["conditions"]) <= set(_s0()["conditions"]), item
