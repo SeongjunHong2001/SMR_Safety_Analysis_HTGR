@@ -92,7 +92,7 @@ def test_event_examples_start_at_the_rated_operating_point(filename, power, flow
     assert inputs.scenario['terminal']['calibration_files']['system_loop']
     built = build_system(inputs)
     assert built.parts['main_circulator'].m_dot_set == flow
-    assert built.system.registry.size == 481
+    assert built.system.registry.size == 498          # HS-11·HS-13 열구조체 포함 (S0 system_loop과 같음)
 
 
 def test_execution_command_and_calibration_come_from_selected_yaml(tmp_path, monkeypatch):

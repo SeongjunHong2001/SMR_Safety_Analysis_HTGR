@@ -10,6 +10,7 @@ from scipy import sparse
 from .bdf import bdf_predictor, divided_differences
 from .error_control import error_weights, rms_norm, step_factor
 from .initialization import consistent_initialize
+from .jacobian import finite_difference_jacobian
 from .newton import NewtonFailure, NewtonOptions, newton_solve
 
 
@@ -43,7 +44,8 @@ class DASSL:
     def __init__(self, *, dt: float = 0.1, max_order: int = 5,
                  rtol=1e-5, atol=1e-8, min_step=0.0, max_step=np.inf,
                  max_steps=100_000, max_retries=12,
-                 newton_options: NewtonOptions | None = None, residual_scale=None):
+                 newton_options: NewtonOptions | None = None, residual_scale=None, jacobian_reuse=False,
+                 reuse_max_iter=10):
         if not np.isfinite(dt) or dt <= 0:
             raise ValueError("dt must be positive and finite")
         if not isinstance(max_order, (int, np.integer)) or not 1 <= max_order <= 5:
@@ -67,9 +69,16 @@ class DASSL:
         self.max_retries = max_retries
         self.newton_options = newton_options or NewtonOptions()
         self.residual_scale = residual_scale
+        # 수정 Newton (희소 패턴이 있을 때만): 반복 행렬 G = F_y + cj F_ydot의 LU를 cj 변화가 작으면 여러 스텝에 재사용하고
+        # DASSL 보정 계수 2/(1 + cj/cj_G)를 곱한다. 수렴이 느리거나(비 ≥ 0.9) 실패하면 현재 반복점에서 다시 만든다.
+        self.jacobian_reuse = bool(jacobian_reuse)
+        self.reuse_max_iter = int(reuse_max_iter)
+        self._cache = None
+        self.jacobian_evaluations = 0
 
     def solve(self, residual, *, t_span, y0, ydot0=None, differential_mask=None,
-              jacobian=None, jacobian_sparsity=None, preflight=None, progress=None) -> IntegrationResult:
+              jacobian=None, jacobian_sparsity=None, preflight=None, progress=None,
+              stop_condition=None) -> IntegrationResult:
         """시작 시각에서 종료 시각까지 순방향 또는 역방향으로 적분하고 수용된 해를 반환한다.
 
         differential_mask가 있으면 미분 상태를 고정하고 대수 상태와 미분 상태의
@@ -82,7 +91,11 @@ class DASSL:
         preflight(t, y, ydot, cj=...)는 초기화 후 첫 스텝 전에 호출한다.
         progress(event)는 초기화·사전검사·수용·거절 시점의 스칼라 정보만 받는다.
         t는 수용된 시각이며 거절 시도는 attempted_t로 구분한다. 콜백은 풀이에 영향을 주지 않는다.
+        stop_condition(t, y, ydot)가 True이면 해당 수용점까지의 결과를 반환한다.
+        초기점은 호출하지 않으며, 상태·변화율은 읽기 전용으로 전달한다.
         """
+        if stop_condition is not None and not callable(stop_condition):
+            raise TypeError("stop_condition must be callable")
         t0, tf = (float(x) for x in t_span)
         if tf == t0 or not np.isfinite(tf - t0):
             raise ValueError("t_span must have distinct finite endpoints and a finite duration")
@@ -196,6 +209,12 @@ class DASSL:
                     history_states.insert(0, y_new)
                     del history_times[self.max_order + 2:]
                     del history_states[self.max_order + 2:]
+                    if stop_condition is not None:
+                        trial_y, trial_yp = y_new.view(), yp_new.view()
+                        trial_y.setflags(write=False)
+                        trial_yp.setflags(write=False)
+                        if stop_condition(t_new, trial_y, trial_yp):
+                            break
                     if t_new == tf:
                         break
                     same_order_steps += 1
@@ -241,6 +260,8 @@ class DASSL:
                  slope, cj, previous):
         if not np.all(np.isfinite(prediction)) or not np.all(np.isfinite(slope)) or not np.isfinite(cj):
             raise FloatingPointError("Non-finite BDF predictor or coefficient")
+        if self.jacobian_reuse and jacobian is None and jacobian_sparsity is not None:
+            return self._correct_reuse(residual, jacobian_sparsity, t, prediction, slope, cj, previous)
 
         # 미지수는 예측 상태의 보정량이다. 같은 보정량으로 상태와 시간미분을 함께 갱신한다.
         def equations(delta):
@@ -266,6 +287,59 @@ class DASSL:
         )
         delta = solution.x
         return prediction + delta, slope + cj * delta, delta, solution.iterations
+
+    def _correct_reuse(self, residual, pattern, t, prediction, slope, cj, previous):
+        """수정 Newton 보정 (LU 재사용). 수렴: 척도 residual ≤ atol + rtol 그리고 보정량 가중 RMS ≤ 0.03."""
+        from scipy.sparse.linalg import splu
+
+        def equations(delta):
+            return residual(t, prediction + delta, slope + cj * delta)
+
+        n = prediction.size
+        scale = np.ones(n) if self.residual_scale is None else np.asarray(self.residual_scale, dtype=float)
+        weights = error_weights(prediction, previous=previous, atol=self.atol, rtol=self.rtol)
+        state_magnitude = np.maximum(1.0, np.abs(prediction))
+        derivative_magnitude = np.maximum(1.0, np.abs(slope))
+        fd_scales = np.maximum(8 * np.sqrt(np.finfo(float).eps) * np.abs(prediction),
+                               np.minimum(state_magnitude, derivative_magnitude / abs(cj)))
+        target = self.newton_options.atol + self.newton_options.rtol
+        delta = np.zeros(n)
+        iterations = 0
+        err = np.inf
+        for attempt in range(2):
+            cache = self._cache
+            if (cache is None or attempt == 1 or not 0.6 < cj / cache["cj"] < 1.6 or cache["age"] > 60):
+                G = finite_difference_jacobian(equations, delta, step_scales=fd_scales, sparsity=pattern)
+                self.jacobian_evaluations += 1
+                try:
+                    lu = splu(sparse.csc_matrix(G.multiply(1.0 / scale[:, None])))
+                except RuntimeError as exc:
+                    raise NewtonFailure("iteration matrix is singular") from exc
+                cache = self._cache = {"lu": lu, "cj": cj, "age": 0}
+            cache["age"] += 1
+            c = 2.0 / (1.0 + cj / cache["cj"])
+            r = np.asarray(equations(delta), dtype=float)
+            prev = None
+            for _ in range(self.reuse_max_iter):
+                dx = -c * cache["lu"].solve(r / scale)
+                if not np.all(np.isfinite(dx)):
+                    break
+                delta = delta + dx
+                iterations += 1
+                r = np.asarray(equations(delta), dtype=float)
+                if not np.all(np.isfinite(r)):
+                    break
+                norm_dx = rms_norm(dx / weights)
+                err = float(np.max(np.abs(r / scale)))
+                if err <= target and norm_dx <= 0.03:
+                    return prediction + delta, slope + cj * delta, delta, iterations
+                if prev is not None and prev > 0 and norm_dx / prev >= 0.9:
+                    break
+                prev = norm_dx
+            if attempt == 0:
+                delta = delta if np.all(np.isfinite(delta)) else np.zeros(n)
+        self._cache = None
+        raise NewtonFailure(f"modified Newton did not converge (residual {err:.3e})")
 
     def _attempt_step(self, residual, jacobian, jacobian_sparsity, t,
                       past_times, past_states, rate, order):

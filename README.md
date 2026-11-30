@@ -37,6 +37,18 @@ python main.py --scenario power_80_percent.yaml --output-dir output/results/my_c
 
 실행 옵션은 `python main.py --help`로 확인한다. 코드 시험은 `python -m pytest -q`로 실행한다.
 
+## 과도 사례 (코드 검증 단계)
+
+순환기 트립·자연순환·밸브 개폐·SCS 기동·파단 감압·물 유입·반응도 변화 같은 과도 모델은
+`config/scenarios/transient_cases.yaml`의 대표 사례로 실행한다.
+
+```text
+python main.py --transient transient_cases --condition power_change --assumptions config/assumptions/test_only_transient_inputs.yaml --calibration config/calibration/s0_pressure_loss_K.yaml
+```
+
+미확보 입력은 config에 `null`로 남아 있다. 대표 사례는 **시험 전용 합성 값**으로만 실행되며, 이 실행은 코드 동작 확인이고 자료 검증이 아니다.
+모델·입력·제외 항목·미해결 사항은 [모델·개발·검증 안내](docs/model.md)의 과도 모델 절에 있다.
+
 ## 상세 안내
 
 - [입력과 시나리오 작성](docs/config_schema.md): 초기조건·입력 변화·풀이 설정·오류 확인·그래프 읽기

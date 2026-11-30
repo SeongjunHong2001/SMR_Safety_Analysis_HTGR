@@ -200,7 +200,7 @@ def test_residual_pattern_keeps_cancelling_y_and_ydot_terms():
 
 
 @pytest.mark.parametrize("key,value", [
-    ("reactor.power_mode", "fission_plus_decay"),
+    ("reactor.power_mode", "unknown_mode"),          # fission_plus_decay는 과도 모델에서 지원 (tests/transient)
     ("shutdown_cooling_operating", True),
     ("sg_heat_sink.mode", "boiling"),
     ("sg_heat_sink.calibrate", "unknown"),

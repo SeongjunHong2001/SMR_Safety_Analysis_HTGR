@@ -24,6 +24,13 @@ from models.piping import Piping
 
 
 class HeliumSide(Protocol):
+    """SG He 측 계약. SG-R 결합(models/heat_exchanger/reduced.py)도 이 계약을 쓴다.
+
+    이번 구현에서는 헬륨 관군 cross flow 상관식을 제외한다.
+    헬륨에서 전열관으로의 열전달은 지정 관벽 온도와 유효 열전달계수를 사용하는 축약 모델로 계산한다.
+    SG 2차측 물·증기 유동과 상변화는 계산 범위에 포함하지 않는다.
+    """
+
     def register(self, registry): ...
     def residual(self, t, y, ydot, context, *, heat_rate):
         """Return 1-D primary-side residuals with current-trial W heat input."""

@@ -70,11 +70,19 @@ def describe(dataset: Dataset) -> None:
     if not m:
         return
     print(f"조건: {m.get('scenario')} / {m.get('condition')}")
-    print(f"수행한 검사: {'PASS' if m.get('passed') else 'FAIL'} / "
+    device_run = m.get('judgement')
+    passed = device_run['pass'] if device_run is not None else m.get('passed')
+    print(f"수행한 검사: {'PASS' if passed else 'FAIL'} / "
           f"정상 유지 검사: {'수행' if m.get('hold_verified') else '미수행'}")
     print('검사 통과는 독립 물리 검증 완료를 뜻하지 않습니다.')
     transient = m.get('event_transient')
-    if transient:
+    if device_run is not None:
+        for event in m.get('events', []):
+            at = event.get('fired_at')
+            status = f'{at:g} s' if at is not None else '미발생'
+            print(f"이벤트: {event['name']} ({event['action']}) — {status}")
+        print(f"보존 검사: {device_run['conservation_pass']} / 범위 검사: {device_run['range_pass']}")
+    elif transient:
         for event in transient['events']:
             target = (f"출력 {event['target_fraction']*100:g}%" if 'target_fraction' in event else
                       f"{event['target']} = {event['target_value']:g} {event['unit']}")
@@ -82,16 +90,19 @@ def describe(dataset: Dataset) -> None:
         print('이벤트 전 정상 유지와 이벤트 후 응답을 포함합니다. SG U는 초기 정상해 값으로 고정합니다.')
     else:
         print('S0 시간 이력은 무외란 유지 계산입니다. 사고 응답이 아닙니다.')
-    for key, row in m.get('acceptance', {}).items():
-        print(f"  {key}: {row['computed']:.6g} <= {row['limit']:.6g} "
+    criteria = device_run['acceptance'] if device_run is not None else m.get('acceptance', {})
+    for key, row in criteria.items():
+        value = row.get('computed_max', row.get('computed'))
+        print(f"  {key}: {value:.6g} <= {row['limit']:.6g} "
               f"({'PASS' if row['pass'] else 'FAIL'})")
         if row.get('scope') == 'whole_history':
             print(f"    전체 저장 이력 중 최댓값, 발생 시각 {row['time_s']:g} s")
     for key, row in m.get('numerical_acceptance', {}).items():
         verdict = '미수행' if row['pass'] is None else 'PASS' if row['pass'] else 'FAIL'
         print(f'  {key}: {verdict}')
-    print('최종 시점 요약 (SI):' if transient else '정상해 요약 (SI):')
-    for key, value in m.get('summary', {}).items():
+    print('최종 시점 요약 (SI):' if transient or device_run is not None else '정상해 요약 (SI):')
+    values = m.get('summary_final', {}) if device_run is not None else m.get('summary', {})
+    for key, value in values.items():
         label = 'compact_center_temperature_max_K' if key == 'fuel_temperature_max_K' else key
         print(f'  {label}: {value:.6g}' if isinstance(value, (int, float)) else f'  {label}: {value}')
     print('fuel_temperature_max_K는 컴팩트 중심온도 추정값입니다 (TRISO 커널 온도 아님).')
@@ -161,6 +172,10 @@ def plot_dataset(dataset: Dataset, names: list[str], destination, *, show=False,
                 ax.axvline(event['at_s'], color='gray', linestyle='--', linewidth=1,
                            label=f"event {event['at_s']:g}s")
                 ax.axvline(event['at_s'] + event['duration_s'], color='gray', linestyle=':', linewidth=1)
+            for event in dataset.meta.get('events', []):
+                if event.get('fired_at') is not None:
+                    ax.axvline(event['fired_at'], color='gray', linestyle='--', linewidth=1,
+                               label=event['name'])
             ax.legend(fontsize=8, loc='best')
         fig.suptitle(dataset.path.stem + (' | change from initial value' if delta else ''))
         destination = Path(destination).resolve()

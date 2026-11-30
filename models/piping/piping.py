@@ -43,6 +43,9 @@ class Piping(Component):
             raise TypeError("delta_inert must be a bool")
         self.delta_inert = bool(delta_inert)
         self.p_sys_key = p_sys_key
+        # 루프 관성 (system/inertia.py): [(루프 유량 상태 키, 부호)] — 면 유량은 대수로 두고, 운동량식에
+        # (l/A)_j Σ 부호·q̇_k 를 더한다 (저마하수: 경로 안 모든 면이 같은 가속도). None이면 관성 없음.
+        self.inertia_loops = None
         self._ready = False
         if self.config:
             self._setup()
@@ -89,7 +92,8 @@ class Piping(Component):
         for key in ("m_dot", "T", "p"):
             if key not in self.initial:
                 raise ValueError(f"Piping '{self.name}': initial[{key!r}] is required")
-        self.m_nominal = max(abs(self.initial["m_dot"]), 1e-6)
+        # residual·상태 척도용 공칭 유량. 초기 유량이 0인 분기(SCS 대기)는 initial['m_nominal']로 설계 유량을 준다
+        self.m_nominal = float(self.initial.get("m_nominal", max(abs(self.initial["m_dot"]), 1e-6)))
         self.m_eps = pl.mdot_epsilon(self.m_nominal, self.eps_mdot_rel)
         self._ready = True
 
@@ -165,14 +169,22 @@ class Piping(Component):
                                    h_dot=s["h_dot"], p_sys_dot=s["p_sys_dot"], q_wall=q, m_faces=s["m"],
                                    h_inlet_boundary=g(self._pk("helium_inlet", "h_instream")),
                                    h_outlet_boundary=g(self._pk("helium_outlet", "h_instream")), m_eps=self.m_eps)
+        comp_rate = getattr(self.properties, "composition_rate", None)
+        if comp_rate is not None:                    # 전역 혼합 조성 변화의 밀도 변화 (system/composition.py)
+            cell["R_mass"] = cell["R_mass"] + self.V * np.asarray(comp_rate(s["p_sys"], s["h"], ydot, context))
         terms = self._face_terms(s)
         p_left = np.concatenate(([g(self._pk("helium_inlet", "p"))], s["p"]))
         p_right = np.concatenate((s["p"], [g(self._pk("helium_outlet", "p"))]))
         l_over_A = flow.face_inertia_length(np.concatenate(([0.0], self.dz)), np.concatenate(([1.0], self.A)),
                                             np.concatenate((self.dz, [0.0])), np.concatenate((self.A, [1.0])))
+        if self.inertia_loops:
+            accel = sum(sign * float(context.get(ydot, key)) for key, sign in self.inertia_loops)
+            include, m_dd = True, np.full(self.n + 1, accel)
+        else:
+            include, m_dd = self.delta_inert, s["m_dot_dot"]
         mom = flow.momentum_residual(p_left, p_right, dp_acc=terms["acc"], dp_fric=terms["fric"],
                                      dp_form=terms["form"], dp_grav=terms["grav"],
-                                     include_inertia=self.delta_inert, l_over_A=l_over_A, m_dot_dot=s["m_dot_dot"])
+                                     include_inertia=include, l_over_A=l_over_A, m_dot_dot=m_dd)
         ports = np.array([g(self._pk("helium_inlet", "m_dot")) - s["m"][0],
                           g(self._pk("helium_inlet", "h_outflow")) - s["h"][0],
                           g(self._pk("helium_outlet", "m_dot")) + s["m"][-1],
@@ -183,6 +195,10 @@ class Piping(Component):
         return pl.channel_face_terms(s["m"], s["rho"], s["mu"], self.A, self.D_h, self.dz, self.dz_elev,
                                      m_eps=self.m_eps, roughness=self.roughness, phi_s=self.phi_s,
                                      inlet=self.inlet, outlet=self.outlet, face_K=self.face_K)
+
+    def inertance(self):
+        """경로 관성 Σ (l/A) [1/m] (입구·출구 반셀 포함)."""
+        return float(np.sum(self.dz / self.A))
 
     def face_pressure_terms(self, t, y, context):
         """현재 trial의 면별 운동량 압력 항 [Pa] (N+1,): acc·fric·form·grav (residual과 같은 계산).

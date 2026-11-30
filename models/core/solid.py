@@ -231,26 +231,31 @@ class UnitCellCoreSolid(Component):
             raise ModelInputMissing(f"{self.name}: gap pressure key {self.gap_pressure_key!r} is not registered "
                                     "(core gas pressure for the compact–hole and reflector–barrel helium gaps)") from exc
 
-    def _r_web(self, col):
-        return 1.0 / (self.n_pair * self.props.conductivity("graphite_H451") * self.S_pair)
+    def _r_web(self, col, T_block=None):
+        """냉각공–연료공 흑연 웹 저항 (H-451 k, 온도 의존 모드면 블록 노드 온도)."""
+        return 1.0 / (self.n_pair * np.asarray(self.props.conductivity("graphite_H451", T_block), dtype=float)
+                      * self.S_pair)
 
     def fuel_block_conductance(self, col, T_fuel, T_block, p_gap):
         """연료 셀별 컴팩트–블록 컨덕턴스 G_fb [W/K] (n_fuel,)."""
-        k_c = self.props.conductivity("fuel_compact")
+        k_c = np.asarray(self.props.conductivity("fuel_compact", T_fuel), dtype=float)
         T_mean = 0.5 * (T_fuel + T_block)
         h_gap = (np.asarray(self.helium.conductivity(p_gap, T_mean), dtype=float) / col.gap
                  + 4.0 * STEFAN_BOLTZMANN * self.eps_gap * T_mean ** 3)
         ratio = col.N_c / col.N_f
-        R = ratio / (8.0 * math.pi * k_c) + ratio / (2.0 * math.pi * col.r_comp * h_gap) + 0.5 * self._r_web(col)
+        R = (ratio / (8.0 * math.pi * k_c) + ratio / (2.0 * math.pi * col.r_comp * h_gap)
+             + 0.5 * self._r_web(col, T_block))
         return col.N_c * col.dz[col.fuel] / R
 
-    def wall_conductance(self, label):
+    def wall_conductance(self, label, T_block=None):
         """블록 노드–냉각공 벽 컨덕턴스 G_bw [W/K] (17,). 결합 모델이 대류 저항과 직렬로 쓴다."""
         col = self.column(label)
-        return col.N_c * col.dz / (0.5 * self._r_web(col))
+        return col.N_c * col.dz / (0.5 * self._r_web(col, T_block))
 
-    def _block_k(self, col):
-        return np.array([self.props.conductivity(m) for m in col.material])
+    def _block_k(self, col, T_block=None):
+        if T_block is None:
+            return np.array([self.props.conductivity(m) for m in col.material])
+        return np.array([float(self.props.conductivity(m, T_block[i])) for i, m in enumerate(col.material)])
 
     def _edges(self, T, p_gap):
         """(i, j, G) 컨덕턴스 목록. 비선형 간극(헬륨 전도 + 복사)은 현재 온도로 평가한다."""
@@ -263,15 +268,16 @@ class UnitCellCoreSolid(Component):
             I += list(range(fs.start, fs.stop))
             J += list(bs.start + fuel_cells)
             G += list(g_fb)
-            k = self._block_k(col)
+            k = self._block_k(col, T[bs])
             g_ax = 1.0 / (dz[:-1] / (2 * k[:-1] * col.A_axial) + dz[1:] / (2 * k[1:] * col.A_axial))
             I += list(range(bs.start, bs.stop - 1))
             J += list(range(bs.start + 1, bs.stop))
             G += list(g_ax)
         if self.rings:
             avg = self.column("average")
-            k_avg = self._block_k(avg)
-            k_ring = {name: self.props.conductivity(mat) for name, mat in RINGS}
+            k_avg = self._block_k(avg, T[self.slices[("average", "block")]])
+            k_ring = {name: np.asarray(self.props.conductivity(mat, T[self.slices[(name,)]]), dtype=float)
+                      for name, mat in RINGS}
             # 노드 반경: 링 중간 (내측 반사체는 반지름의 절반) [가정]
             mid = {name: 0.5 * (lo + hi) for name, (lo, hi) in self.ring_bounds.items()}
             r_avg = 0.5 * sum(self.r_fuel)
@@ -308,7 +314,7 @@ class UnitCellCoreSolid(Component):
                 lo, hi = self.ring_bounds[ring]
                 A = math.pi * (hi ** 2 - lo ** 2)
                 k = k_ring[ring]
-                g = 1.0 / (dz[:-1] / (2 * k * A) + dz[1:] / (2 * k * A))
+                g = 1.0 / (dz[:-1] / (2 * k[:-1] * A) + dz[1:] / (2 * k[1:] * A))
                 sl = self.slices[(ring,)]
                 I += list(range(sl.start, sl.stop - 1)); J += list(range(sl.start + 1, sl.stop)); G += list(g)
         return np.asarray(I), np.asarray(J), np.asarray(G, dtype=float)
@@ -385,7 +391,7 @@ class UnitCellCoreSolid(Component):
         Tf, Tb = T[fs], T[bs][col.fuel]
         g = self.fuel_block_conductance(col, Tf, Tb, self._gap_pressure(y, context))
         q_line = g * (Tf - Tb) / (col.N_f * col.dz[col.fuel])
-        return Tf + q_line / (8.0 * math.pi * self.props.conductivity("fuel_compact"))
+        return Tf + q_line / (8.0 * math.pi * np.asarray(self.props.conductivity("fuel_compact", Tf), dtype=float))
 
     def outputs(self, t, y, context):
         T = self.temperatures(y, context)

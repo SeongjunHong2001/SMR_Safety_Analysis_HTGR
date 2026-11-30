@@ -36,6 +36,7 @@ conditions:
       - HS-09
       - HS-10
       - HS-11
+      - HS-13
       nodes:
       - 100
       - 110
@@ -69,6 +70,14 @@ conditions:
     - helium_inventory_model_kg
     - helium_inventory_total_estimate_kg
     - fuel_temperature_max_K
+    heat_structure_treatment:              # steady_state.yaml system_loop과 같다 (보정 기준 조건)
+      HS-09: {treatment: adiabatic, basis: missing_data,
+              reason: "MCSS·세라믹 타일 두께(M05)·하부헤드 면적·플레넘 대류 계수 미확보"}
+      HS-10: {treatment: adiabatic, basis: missing_data,
+              reason: "UPTPS 단열층·판 두께와 상부 플레넘 대류 계수 미확보"}
+      HS-11: {treatment: model}
+      HS-13: {treatment: model,
+              outer_adiabatic_reason: "SG 공동 경계 자료 없음 — 외면 단열 [가정, missing_data]"}
     pressure_closure:
       location: lower_plenum
       pressure_Pa: 6337300

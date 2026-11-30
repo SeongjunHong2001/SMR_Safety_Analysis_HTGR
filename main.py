@@ -3,6 +3,7 @@
 기본(인자 없음 또는 --menu)은 HAMSTER 터미널 메뉴를 연다.
 --demo는 실제 원자로가 아닌 3변수 Demo DAE를 계산한다 (output/results/demo_dae.csv).
 --scenario steady_state 는 config에서 실제 장치 모델로 S0 정상상태를 조립·풀이한다 (system/simulation.py).
+--transient <시나리오> --condition <조건> 은 정상 초기화 → 과도 이전 → 사건 재시작 적분 (system/transient.py).
 미정 입력이 있으면 파일·키·시나리오를 적고 종료 코드 2로 실패한다.
 """
 import argparse
@@ -92,6 +93,32 @@ def run_scenario_cli(args):
     return 0 if report.checks["passed"] else 3
 
 
+def run_transient_cli(args):
+    """--transient: success 0, invalid input 2, numerical/verdict failure 3."""
+    from models._inputs import ModelInputMissing
+    from solvers import IntegrationFailure
+    from solvers.newton import NewtonFailure
+    from system.simulation import SimulationFailure
+    from system.transient import run_transient_scenario
+    try:
+        report = run_transient_scenario(args.transient, args.condition, assumptions=args.assumptions or (),
+                                        config_dir=args.config_dir, output_dir=args.output_dir)
+    except (ModelInputMissing, NotImplementedError, FileNotFoundError, KeyError, ValueError, yaml.YAMLError) as exc:
+        print(f"[{args.transient}] not run — missing input or implementation:", file=sys.stderr)
+        print(exc, file=sys.stderr)
+        return 2
+    except (SimulationFailure, NewtonFailure, IntegrationFailure, FloatingPointError) as exc:
+        print(f"[{args.transient}] numerical solve failed: {exc}", file=sys.stderr)
+        return 3
+    j = report.judgement
+    print(f"  judgement: {'PASS' if j['pass'] else 'FAIL'} (conservation {j['conservation_pass']}, "
+          f"ranges {j['range_pass']}, acceptance {[k for k, v in j['acceptance'].items() if not v['pass']] or 'ok'})")
+    vs = report.verification_status()
+    print(f"  code_complete {vs['code_complete']}, data_validated {vs['data_validated']} "
+          f"({len(vs['unvalidated_inputs_[가정]'])} [가정]/test_only input(s))")
+    return 0 if j['pass'] else 3
+
+
 def run_calibration_cli(args):
     """--calibrate: success 0, invalid input 2, numerical/calibration failure 3."""
     from models._inputs import ModelInputMissing
@@ -130,6 +157,7 @@ def main(argv=None):
     parser.add_argument('--no-banner', action='store_true', help='Hide HAMSTER startup banner')
     parser.add_argument('--solver-config', default='config/solver.yaml', help='demo solver settings')
     parser.add_argument('--scenario', help='scenario file name under <config-dir>/scenarios (e.g. steady_state)')
+    parser.add_argument('--transient', help='transient scenario under <config-dir>/scenarios (e.g. transient_cases)')
     parser.add_argument('--condition', help='conditions.<name> (default: scenario default_condition)')
     parser.add_argument('--config-dir', default=None, help='directory with geometry.yaml, operation.yaml, scenarios/')
     parser.add_argument('--assumptions', action='append',
@@ -142,18 +170,22 @@ def main(argv=None):
     parser.add_argument('--output-dir', default=None, help='default output/results')
     parser.add_argument('--no-hold', action='store_true', help='skip the hold (no-disturbance) DASSL check')
     args = parser.parse_args(argv)
-    if args.menu and (args.demo or args.scenario or args.calibrate):
-        parser.error('--menu cannot be combined with --demo, --scenario or --calibrate')
+    if args.menu and (args.demo or args.scenario or args.calibrate or args.transient):
+        parser.error('--menu cannot be combined with --demo, --scenario, --transient or --calibrate')
     if args.scenario and args.demo:
         parser.error('--demo and --scenario are exclusive')
+    if args.transient and (args.scenario or args.demo or args.calibrate or args.no_hold):
+        parser.error('--transient cannot be combined with --scenario, --demo, --calibrate or --no-hold')
     if args.calibrate and (args.demo or args.calibration):
         parser.error('--calibrate cannot be combined with --demo or --calibration')
-    if not (args.scenario or args.calibrate) and any((args.condition, args.config_dir, args.assumptions,
-                                                    args.calibration, args.output_dir, args.no_hold)):
-        parser.error('scenario options require --scenario (or --calibrate)')
+    if not (args.scenario or args.calibrate or args.transient) and any((args.condition, args.config_dir, args.assumptions,
+                                                                        args.calibration, args.output_dir, args.no_hold)):
+        parser.error('scenario options require --scenario, --transient (or --calibrate)')
     args.assumptions = (args.assumptions or []) + (args.calibration or [])
     if args.calibrate:
         return run_calibration_cli(args)
+    if args.transient:
+        return run_transient_cli(args)
     if args.scenario:
         return run_scenario_cli(args)
     if args.demo or (not args.menu and args.solver_config != 'config/solver.yaml'):

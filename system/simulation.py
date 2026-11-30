@@ -7,7 +7,7 @@
 
 정상 초기화 (steady_state.yaml solution, docs/model.md)
     1. builder mode="steady": 폐루프는 p_sys 소유 플레넘의 질량식 1개를 p_sys − p0 = 0으로, SG-0 U는 보정 미지수
-    2. ydot = 0 Newton (장치·포트·열링크 의존성의 보수적인 블록 희소 Jacobian)
+    2. ydot = 0 Newton (희소 Jacobian: builder가 선언한 블록 패턴, 없으면 두 점 유한차분 패턴 — jacobian_pattern)
     3. 검증: builder mode="transient"(원래 질량식, 보정 U 고정)에 정상해를 이름별로 옮겨 ydot = 0 residual을 다시 계산
     4. 과도 시스템에서 일치 초기화 후 DASSL로 무외란 유지 적분 — 정상해가 유지되는지와 전역 질량·에너지 수지 확인
 """
@@ -28,8 +28,9 @@ import yaml
 from models._inputs import ModelInputMissing
 from solvers import DASSL, IntegrationResult
 from solvers.jacobian import finite_difference_jacobian
+from solvers.initialization import consistent_initialize
 from solvers.newton import NewtonOptions, newton_solve
-from system.builder import ROOT, BuiltSystem, build_system, fingerprint_of, load_inputs
+from system.builder import ROOT, BuiltSystem, build_system, fingerprint_of, load_inputs, steady_parameters
 from system.progress import IntegrationProgress, load_progress_options
 from system.scenarios import resolve_scenario_path, result_prefix, scenario_key, scenario_status_reason
 from system.events import EventResult, InputSignal, event_settings
@@ -74,7 +75,7 @@ def settings_from_scenario(inputs) -> RunSettings:
             raise ModelInputMissing(f"{sf}: missing solution.{where}{key} (scenario '{inputs.scenario_name}')")
         return mapping[key]
 
-    if req(sol, "method", "") not in {'solve_steady_state', 'steady_then_transient'}:
+    if req(sol, "method", "") not in {'solve_steady_state', 'steady_then_transient', 'transient'}:
         raise NotImplementedError(f"{sf}: unsupported solution.method {sol['method']!r}")
     nw = req(sol, "newton", "")
     newton = NewtonOptions(max_iter=int(req(nw, "max_iter", "newton.")), rtol=float(req(nw, "rtol", "newton.")),
@@ -108,25 +109,39 @@ def settings_from_scenario(inputs) -> RunSettings:
 # =====================================================================
 # 공통 도구
 # =====================================================================
-def residual_pattern(residual, t, y, ydot, *, scale=None):
+PATTERN_PERTURBATION = 1.0e-3     # 상태 척도 대비 (구조 패턴용 일반점)
+
+
+def residual_pattern(residual, t, y, ydot, *, scale=None, perturb=PATTERN_PERTURBATION, seed=12345):
     """F_y와 F_ydot 비영 패턴의 합집합 + 대각 (bool 밀집 행렬).
 
     두 도함수를 따로 유한차분해 합친다. y와 ydot을 한 열에서 함께 섭동하면 F_y + c·F_ydot의 패턴이 되어,
     두 항이 상쇄되는 열(예: F0 = y0 − c·y1 + ẏ1)에서 각각 비영인 성분이 빠진다.
-    ``scale``(상태 척도)로 나눈 변수에서 차분한다. 한 점의 수치 관측일 뿐 구조 패턴을 보장하지 않는다.
+    F_y는 주어진 점과, 상태 척도 × ``perturb``만큼 고정 난수로 흔든 일반점에서 한 번 더 구해 합친다.
+    초기 추정이 균일 엔탈피라 h − h_in = 0인 점에서는 ∂(에너지)/∂ṁ이 0이 되어 패턴에서 빠지고, 이후 Newton이
+    부정확한 Jacobian으로 선형 수렴한다 (HS-11 추가로 드러남, 2026-11-30). perturb=0이면 주어진 점만 쓴다.
+    ``scale``(상태 척도)로 나눈 변수에서 차분한다. 수치 관측일 뿐 구조 패턴을 보장하지 않는다
+    (builder가 블록 의존성을 선언하면 jacobian_pattern이 그것을 쓴다).
     """
     y, ydot = np.asarray(y, dtype=float), np.asarray(ydot, dtype=float)
     s = np.ones_like(y) if scale is None else np.asarray(scale, dtype=float)
     J_y = finite_difference_jacobian(lambda z: residual(t, z * s, ydot), y / s, step_scales=1.0)
     J_ydot = finite_difference_jacobian(lambda z: residual(t, y, z * s), ydot / s, step_scales=1.0)
-    return (J_y != 0) | (J_ydot != 0) | np.eye(y.size, dtype=bool)
+    pattern = (J_y != 0) | (J_ydot != 0) | np.eye(y.size, dtype=bool)
+    if perturb:
+        y_p = y + perturb * s * np.random.default_rng(seed).standard_normal(y.size)
+        J_p = finite_difference_jacobian(lambda z: residual(t, z * s, ydot), y_p / s, step_scales=1.0)
+        pattern |= J_p != 0
+    return pattern
 
 
 def jacobian_pattern(system, t, y, ydot):
-    """Use the builder's structural pattern; numerical discovery is a diagnostic fallback.
+    """Use the builder's structural pattern if it declares one; otherwise the sampled pattern.
 
-    A sampled derivative can miss couplings at equal temperatures/zero flow.
-    Production S0 systems therefore declare conservative component blocks.
+    A sampled derivative can miss couplings at equal temperatures/zero flow; residual_pattern therefore
+    samples the initial point and a perturbed generic point. The current builder (transient models) does
+    not declare component blocks: a full block pattern costs 380 vs 19 FD colors for S0 system_loop
+    (2026-11-30), because the 287-state core block becomes dense.
     """
     if system.jacobian_sparsity is not None:
         return system.jacobian_sparsity.copy()
@@ -179,7 +194,19 @@ def solve_steady(built: BuiltSystem, settings: RunSettings, *, log=None) -> Stea
     sol = newton_solve(lambda y: system.residual(0.0, y, zero), y0, options=settings.newton,
                        residual_scale=system.residual_scales(), jacobian_sparsity=pattern,
                        progress=progress if log is not None else None)
+    iterations = sol.iterations
     norm, worst = scaled_norm(system, 0.0, sol.x, zero)
+    # Newton 기준은 첫 residual에 비례(atol + rtol·max(1, r0))해 큰 r0에서 느슨하게 멈출 수 있다. 직전 해에서 다시
+    # 시작해 (r0가 작아짐) 절대 허용 아래로 내려가게 한다 (최대 3회).
+    for _ in range(3):
+        if norm <= settings.steady_residual_max:
+            break
+        sol = newton_solve(lambda y: system.residual(0.0, y, zero), sol.x, options=settings.newton,
+                           residual_scale=system.residual_scales(), jacobian_sparsity=pattern,
+                           progress=progress if log is not None else None)
+        iterations += sol.iterations
+        norm, worst = scaled_norm(system, 0.0, sol.x, zero)
+    sol.iterations = iterations
     if norm > settings.steady_residual_max:
         raise SimulationFailure(f"steady state not converged: scaled residual {norm:.3e} at {worst} "
                            f"(> {settings.steady_residual_max:g})")
@@ -188,23 +215,50 @@ def solve_steady(built: BuiltSystem, settings: RunSettings, *, log=None) -> Stea
 
 @dataclass
 class Verification:
-    built: BuiltSystem                 # 과도 시스템 (원래 질량식, 보정 U 고정)
+    built: BuiltSystem                 # 과도 시스템 (원래 질량식, 보정값 고정)
     y: np.ndarray
     residual_norm: float
     worst_residual_id: str
     U_sg: float | None
+    calibrated: dict = field(default_factory=dict)   # 정상 → 과도 보정값 (builder.steady_parameters)
+    initial_ydot: np.ndarray | None = None
 
 
-def verify_steady(steady: SteadyResult, settings: RunSettings, *, power=None) -> Verification:
-    """정상해를 교체 전 과도 residual에 ydot = 0으로 넣어 다시 확인한다 (steady_state.yaml solution.verification)."""
-    reg = steady.built.system.registry
-    U = float(reg.get(steady.y, SG_U_KEY)) if SG_U_KEY in reg.names else None
-    bt = build_system(steady.built.inputs, mode="transient", U_sg=U, power=power)
+def verify_steady(steady: SteadyResult, settings: RunSettings, *, power=None, control_inputs=None) -> Verification:
+    """Transfer stored states and calibrations, then compute consistent initial rates.
+
+    Finite irradiation histories need nonzero decay-group rates even when the
+    thermal initial state was obtained from a steady balance.
+    """
+    cal = steady_parameters(steady.built, steady.y)
+    U = cal.get(SG_U_KEY)
+    bt = build_system(steady.built.inputs, mode="transient", calibrated=cal, power=power,
+                      control_inputs=control_inputs)
     y = transfer_state(steady.built, steady.y, bt)
-    norm, worst = scaled_norm(bt.system, 0.0, y, np.zeros_like(y))
+    zero = np.zeros_like(y)
+    norm, worst = scaled_norm(bt.system, 0.0, y, zero)
+    yp = zero
+    if norm > settings.steady_residual_max:
+        pattern = jacobian_pattern(bt.system, 0.0, y, zero) if settings.sparse_jacobian else None
+        mask = bt.system.registry.differential_mask()
+        history_rates = np.zeros_like(mask)
+        for key in bt.system.registry.names:
+            if key.endswith(".d_hat"):
+                history_rates[bt.system.registry.spec(key).indices] = True
+        z_order = np.concatenate((np.flatnonzero(~mask), np.flatnonzero(mask)))
+        for _ in range(4):
+            y, yp = consistent_initialize(bt.system.residual, 0.0, y, mask, ydot_guess=yp,
+                                         options=settings.newton, residual_scale=bt.system.residual_scales(),
+                                         jacobian_sparsity=None if pattern is None else pattern[:, z_order])
+            # Only decay inventories may evolve at the initial operating point.
+            # Keep the existing steady thermal/hydraulic verification meaningful.
+            yp[~history_rates] = 0.0
+            norm, worst = scaled_norm(bt.system, 0.0, y, yp)
+            if norm <= settings.steady_residual_max:
+                break
     if norm > settings.steady_residual_max:
         raise SimulationFailure(f"steady solution fails the transient residual: {norm:.3e} at {worst}")
-    return Verification(bt, y, norm, worst, U)
+    return Verification(bt, y, norm, worst, U, cal, yp)
 
 
 @dataclass
@@ -260,6 +314,21 @@ def summary(built: BuiltSystem, t, y) -> dict:
          "fuel_temperature_max_K": float(out["core.solid.T_fuel_max"]),
          "core_outlet_temperature_K": float(out["core.fluid.T_outlet_mixed"]),
          "rpv_temperature_max_K": float(out["rpv.T_max"])}
+    # 연료 최고온도 위치: 컴팩트 평균(노드)과 컴팩트 중심(정상 근사) 각각. TRISO 입자 모델은 없다
+    solid = built.parts.get("solid")
+    if solid is not None:
+        z = np.asarray(built.inputs.geometry["core"]["elevation_profile_m"], dtype=float)
+        zc = 0.5 * (z[1:] + z[:-1])
+        for basis, suffix in (("compact_average", "T_fuel"), ("compact_center", "T_compact_center")):
+            best = None
+            for col in solid.columns:
+                arr = np.asarray(out[f"core.solid.{col.label}.{suffix}"], dtype=float)
+                i = int(np.argmax(arr))
+                if best is None or arr[i] > best[0]:
+                    cell = int(np.flatnonzero(col.fuel)[i])
+                    best = (float(arr[i]), col.label, cell, float(zc[cell]))
+            s[f"fuel_temperature_max_{basis}_K"] = best[0]
+            s[f"fuel_temperature_max_{basis}_location"] = {"channel": best[1], "cell": best[2], "z_m": best[3]}
     # He 재고: 모델 유로 체적(과도 질량 보존 진단과 같은 정의)과, 정체 공간을 더한 비교용 총재고 추정을 따로 둔다
     m_model = conservation.helium_mass(built, t, y)
     stagnant = conservation.stagnant_helium_mass(built, t, y)
@@ -280,8 +349,11 @@ def summary(built: BuiltSystem, t, y) -> dict:
     T_barrel = np.asarray(out["core.solid.core_barrel.T"], dtype=float)
     s["core_barrel_temperature_avg_K"] = float(T_barrel @ dz / dz.sum()) if T_barrel.shape == dz.shape else None
     if "sg" in built.parts:
-        s["sg_heat_removal_W"] = float(out["sg.secondary.Q_removed"])
-        s["sg_overall_U_W_m2K"] = float(out["sg.secondary.U_overall"])
+        s["sg_heat_removal_W"] = bal["sg_removed_W"]
+        if "sg.secondary.U_overall" in out:
+            s["sg_overall_U_W_m2K"] = float(out["sg.secondary.U_overall"])
+        if "sg.reduced.h_ref" in out:
+            s["sg_helium_h_ref_W_m2K"] = float(out["sg.reduced.h_ref"])
         s["sg_helium_outlet_temperature_K"] = float(np.asarray(out["sg.helium.T_he"])[-1])
     if "main_circulator" in built.parts:
         s["circulator_pressure_rise_Pa"] = float(out["main_circulator.pressure_rise"])
@@ -571,7 +643,7 @@ def run_events(ver, hold, settings, config, *, log, progress_options=None):
     schedule = signals.get('core.power') or InputSignal('core.power', 'W',
         ((0.0, float(ver.built.inputs.condition['reactor']['thermal_power_W'])),
          (config['t_end_s'], float(ver.built.inputs.condition['reactor']['thermal_power_W']))))
-    built = build_system(ver.built.inputs, mode='transient', U_sg=ver.U_sg, control_inputs=signals)
+    built = build_system(ver.built.inputs, mode='transient', calibrated=ver.calibrated, control_inputs=signals)
     system = built.system
     initial = transfer_state(ver.built, hold.result.y[-1], built)
     pattern = jacobian_pattern(system, hold.result.t[-1], initial, np.zeros_like(initial))
@@ -587,7 +659,8 @@ def run_events(ver, hold, settings, config, *, log, progress_options=None):
         controls = {name: (lambda t, signal=signal, edge=right:
                     signal(np.nextafter(edge, -np.inf) if t == edge and edge in signal.jumps else t))
                     for name, signal in signals.items()}
-        segment_built = build_system(ver.built.inputs, mode='transient', U_sg=ver.U_sg, control_inputs=controls)
+        segment_built = build_system(ver.built.inputs, mode='transient', calibrated=ver.calibrated,
+                                     control_inputs=controls)
         segment_system = segment_built.system
         solver = DASSL(dt=config['dt_initial_s'], rtol=config['rtol'], atol=config['atol'],
                        max_step=config['max_step_s'], max_order=config.get('max_order', 5),

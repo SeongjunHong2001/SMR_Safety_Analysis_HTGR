@@ -32,6 +32,7 @@ class SystemAssembly:
         rate_keys = [key for link in self.thermal_links for key in link.rate_keys]
         if len(set(rate_keys)) != len(rate_keys):
             raise ValueError("Duplicate ThermalLink heat-rate keys")
+        self.trial_hooks = []          # f(t, y, context): 시도 상태를 provider에 결합 (예: 전역 혼합 조성)
         self.registry = StateRegistry()
         self._component_columns = []
         self.jacobian_sparsity = None
@@ -178,6 +179,7 @@ class SystemAssembly:
         trial_y, trial_ydot = y.view(), ydot.view()
         trial_y.setflags(write=False)
         trial_ydot.setflags(write=False)
+        self.bind(t, trial_y)
         trial_context = self._trial_context(t, trial_y)
         r_parts, ids, scales = [], [], []
         for index, component in enumerate(self.components):
@@ -201,7 +203,14 @@ class SystemAssembly:
             raise ValueError("Duplicate residual IDs in global assembly")
         return r, tuple(ids), np.asarray(scales)
 
+    def bind(self, t, y):
+        """trial hook 실행 (provider에 현재 시도 상태 결합). 진단 함수도 상태를 바꿀 때 부른다."""
+        for hook in self.trial_hooks:
+            hook(t, y, self.context)
+
     def _trial_context(self, t, y):
+        if self.trial_hooks:
+            self.bind(t, y)
         if not self.thermal_links:
             return self.context
         rates = dict(self.context.heat_rates)
@@ -319,6 +328,7 @@ class SystemAssembly:
             raise ValueError(f"Expected y shape ({self.registry.size},)")
         trial_y = y.view()
         trial_y.setflags(write=False)
+        self.bind(t, trial_y)
         trial_context = self._trial_context(t, trial_y)
         out = {}
         for comp in self.components:

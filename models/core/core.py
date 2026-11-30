@@ -22,6 +22,7 @@ class Core(Component):
         self.solid = solid
         self.power = power
         self.coupling = coupling
+        self.solid_sources = []      # f(t, y, context) → 고체 격자 W (들어오면 +). 예: 흑연–증기 반응 흡열(−)
 
     def _require_parts(self):
         missing = [path for path, value in (
@@ -63,8 +64,10 @@ class Core(Component):
             raise ValueError("Core fluid/solid heat-rate mapping does not conserve W")
         fluid_r = np.asarray(self.fluid.residual(t, y, ydot, context,
                                                  heat_rate=q_to_fluid), dtype=float)
+        extra = sum((np.asarray(f(t, y, context), dtype=float) for f in self.solid_sources),
+                    np.zeros_like(q_generated))
         solid_r = np.asarray(self.solid.residual(t, y, ydot, context,
-                                                 heat_rate=q_generated - q_from_solid), dtype=float)
+                                                 heat_rate=q_generated - q_from_solid + extra), dtype=float)
         power_r = (np.asarray(self.power.residual(t, y, ydot, context), dtype=float)
                    if callable(getattr(self.power, "residual", None)) else np.empty(0))
         if fluid_r.ndim != 1 or solid_r.ndim != 1 or power_r.ndim != 1:

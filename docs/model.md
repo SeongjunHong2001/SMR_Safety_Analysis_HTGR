@@ -43,7 +43,8 @@ HAMSTER는 주어진 운전조건에서 헬륨이 얼마나 흐르고, 장치 �
 | --- | --- | --- |
 | 순환기 | 유량 이력. 헬륨에 더해지는 열은 정격 3.1 MW를 기준으로 유량에 따라 변함 | 필요한 압력 상승량(승압). 모터 정지 후의 회전수·유량 감소 속도는 예측하지 않음 |
 | 증기발생기(SG) | 물 온도 466.15 K. 초기 헬륨 출구 528.15 K에 맞춘 열전달계수 | 입력 변화 후 헬륨 출구 온도·제거열. 관벽·물의 축열과 상변화는 생략 |
-| 압력용기(RPV) | 벽 두께 방향을 한 온도로 표현. 상·하부 헤드와 hot duct 벽은 단열 | 높이별 온도. 벽 안팎의 온도차는 계산하지 않음 |
+| 압력용기(RPV) | 벽 두께 방향을 한 온도로 표현. 상·하부 헤드(HS-09·10)는 두께 자료가 없어 단열(시나리오에 근거 기록) | 높이별 온도. 벽 안팎의 온도차는 계산하지 않음 |
+| hot duct 벽·SG 용기 (`system_loop`) | HS-11 단열층·구조관, HS-13 용기 벽 다층 전도. SG 용기 외면은 자료가 없어 단열 [가정] | 벽 온도와 헬륨과 주고받는 열 |
 | 용기 냉각(RCCS) | 303.15 K의 고정 온도 경계 | 용기에서 빠져나가는 열. 공기 순환과 패널 축열은 생략 |
 
 SG 열전달계수는 헬륨과 물 사이에 열이 얼마나 잘 전달되는지 나타내며, 입력이 바뀐 뒤에도 초기값을 유지한다.
@@ -76,6 +77,7 @@ TRISO 입자 내부 커널 온도를 직접 구한 값과 구분해야 한다. R
 | 계산 순서·구간 처리 | `system/simulation.py`: 정상상태·유지·변경 후 계산과 판정 |
 | 장치의 식·물성 변경 | `models/`, `physics/`: 상태·보존식과 물성·열전달 계산 |
 | 저장 결과 조회·그래프 | `hamster/results.py`: 저장한 시계열을 읽어 표시 |
+| 과도 모델·사건 재시작 | `system/transient.py`, `system/build_parts.py`: 모델 선택 조립, 신호 꺾임점·사건 재시작, 판정 (아래 과도 모델) |
 
 같은 장치에서 다른 입력 이력을 시험할 때는 YAML만 바꾼다. 새 입력 대상을 지원하려면 입력 검사뿐 아니라
 실제 장치에 값을 전달하는 연결과 그 값을 사용하는 물리 모델까지 확인한다.
@@ -125,6 +127,161 @@ K나 열전달계수를 맞출 때 사용한 목표값과 일치하는 것만으
 사고 해석에는 붕괴열·순환기 감속·저유량 유동 등에 대한 모델과 검증 자료도 더 필요하다.
 비교 자료의 출처와 조건은 [자료 목록](../data/validation/benchmark/manifest.yaml)에 있다.
 
+## 과도 모델 (코드 검증 단계, 2026-11-30)
+
+S0 정상상태 위에 과도 해석 모델을 붙였다. 모델은 시나리오 조건에서 고르며 모두 같은 순서로 계산한다.
+builder 조립 → 정상 초기화 → 과도 시스템으로 이전 → 사건·꺾임점마다 재시작 적분 → 보존·범위 판정 → 결과 파일.
+
+- **코드 완성**: 아래 모델은 모두 이 순서로 조립·계산된다 (`tests/transient`, 대표 사례 8개).
+- **자료 검증**: 아직 아니다. 미확보 입력이 많아 대표 사례는 시험 전용 합성 값(`config/assumptions/test_only_transient_inputs.yaml`)으로 돌렸다.
+  결과 메타데이터의 `verification_status`가 이 둘을 나눠 적는다.
+
+### 실행
+
+```text
+python main.py --transient transient_cases --condition power_change --assumptions config/assumptions/test_only_transient_inputs.yaml --calibration config/calibration/s0_pressure_loss_K.yaml
+python scripts/run_transient_cases.py --sensitivity
+```
+
+두 번째 명령은 대표 사례 8개와 dt·격자 민감도를 계산한다.
+결과는 `output/results/<시나리오>_<조건>_{states,outputs}.csv`와 `_meta.json`이다.
+`meta.json`에는 활성 모델, 단순화(`model_assumptions`), 제외(`exclusions`), 단열 열구조체와 근거, 입력 파일 해시·지문·[가정]·보정,
+정상→과도 보정값, 사건 발생 시각, 구간 통계, 보존 오차, 범위 검사, 판정, 검증 상태가 들어간다.
+
+### 과도 시나리오 형식
+
+`config/scenarios/transient_cases.yaml`을 참고한다. 과도 조건은 S0 조건을 이어받는다.
+
+| 키 | 뜻 |
+| --- | --- |
+| `initial_condition` | 정상 초기화 조건 (`steady_state/system_loop`). K 보정 지문·기준 조건도 이것 |
+| `overrides` | S0 조건 위에 깊게 덮어쓸 모델 선택·경계 신호 |
+| `end_time_s` | 종료 시각 |
+| `events` | `{name, action, time_s}` 또는 `{name, action, trigger: {output, below/above}, delay_s}` |
+| `solution.transient` | `rtol, atol, dt_initial_s, max_step_s, max_order, newton_rtol/atol, jacobian_reuse` |
+
+신호 형식(`system/signals.py`)은 상수, `step`, `ramp`, `table`(linear/step/loglog), `exponential`이다.
+기울기가 꺾이는 시각(breakpoint)마다 적분을 끊고 다시 시작한다.
+사건 동작 이름(`builder.actions`)은 `main_circulator.trip`, `core.power.scram`, `slsv.open`, `slsv.close`이다.
+체크 밸브가 아닌 밸브는 `<밸브>.open/close`를 쓴다.
+
+### 모델별 요약
+
+| 항목 | 모듈 | 선택 키 (조건) | 주요 입력 (출처 / 상태) |
+| --- | --- | --- | --- |
+| 점동특성·지발중성자 6군·외부 반응도 | `physics/neutronics.py`, `models/core/power.py` | `reactor.power_mode: fission_plus_decay`, `fission_source: point_kinetics`, `kinetics_core_state`, `external_reactivity` | β 0.0065/0.005 [원문 PSID], Keepin U-235 6군 [문헌], Λ **null** [미확보] |
+| 온도 피드백 (연료·감속재·반사체) | 같음 | `feedback_excluded` | PSID 계수 [원문·계산 근사], 대표온도 = 출력 가중 컴팩트·블록, 체적 가중 반사체 |
+| 정상 임계 초기화 | 같음 | — | 정상해 대표온도를 기준온도로 (ρ_fb = 0), ρ_ext(0) = 0 요구 |
+| 스크램 | 같음 | 사건 `core.power.scram` | 반응도 9 %Δρ [원문 PSID 15장 가정], 삽입 시간 **null** |
+| 핵분열·붕괴열 분리 | 같음 | `specified_total` ↔ `fission_plus_decay`, `decay_source: groups/external_history`, `fission_fraction`, `decay_heat_scale`, `operating_history` | PSID Table 4.2-15 11군 맞춤 (최대 2.5 %), 10 s 미만 외삽 |
+| 순환기 성능곡선·관성 | `models/compressor/compressor.py` | `circulator.boundary_type: prescribed_mass_flow/speed/inertia`, `heat_model: cubic_similarity/shaft_power`, `drive_signal`, `speed_signal` | 정격 효율 0.805 [계산], 곡선 c0–c2·토크 b0–b2·관성 **null** (M09) |
+| 밸브 (체크·차단·제어) | `models/valve/valve.py` | `mlsv: open/check_valve`, SCS `slsv_demand` | MLSV·SLSV 수치 **null** |
+| 릴리프 밸브 | `models/boundary/boundary.py` | `relief_valve` | 설정압 7.18 MPa [원문 참고값], 면적·대역 입력 |
+| RCCS-1 공기 루프 | `models/rccs/rccs.py` | `rccs.model_level: RCCS-0/RCCS-1`, `ambient_temperature_K` | R23 패널 형상 [원문], 굴뚝 높이 **null** (상충), 패널 열용량 **null** |
+| SCS 분기 (순환기·SLSV·SCHE) | `models/heat_exchanger/water_cooler.py`, builder 다중 포트 | `domain.nodes`에 400·410·420, `shutdown_cooling_operating`, `scs.helium_flow_kg_s`, `water_*` | UA = R19 설계점 LMTD [계산], D_h·고도·유량 지수 **null** |
+| 파단 감압 | `models/boundary/boundary.py` | `break: {node, z_m, area_m2, discharge_coefficient, back_pressure_Pa}` | 면적 81.7 cm² [원문 PSID], Cd 입력 |
+| 물 유입 | `system/composition.py` | `water_ingress: {node, mass_flow_kg_s, temperature_K, composition, reaction}` | 성분 물성 JANAF 근사 [대조 필요], 반응 속도 **null** |
+| 경계조건·제어기 | `models/boundary`, `system/control.py` | 신호, PI 제어기 | — |
+| 우회 유량 보정 | `models/core/fluid.py` | `bypass_model: calibrated_parallel` (↔ `type_I_fixed_fraction` 비교) | 정상에서 11 %로 K_cal 보정 → 과도에 전달·메타 저장 |
+| 고체 물성 | `physics/heat_transfer/solid_properties.py` | `solid_properties_mode: temperature_fluence`, `fluence_n_m2` | 컴팩트 ρ·cp R1 TRISO 혼합 [계산], 조사량 맵 참가자 한정 → 영역 대표값 |
+| 출력 분포 | `models/core/power.py` | `operation.reactor.power_distribution` | 균일 [가정] (builder가 기록), 고온 유로 첨두계수 |
+| 연료 최고온도 위치 | `models/core/solid.py` 출력 | — | 컴팩트 평균(`T_fuel`)과 중심(`T_compact_center`) 분리, TRISO 모델 없음 |
+| 열구조체 | `models/heat_structure` | `heat_structure_treatment: {HS-xx: model / adiabatic + reason + basis}` | HS-11·HS-13 자료 있음, HS-09·HS-10 두께 **null** (M05) |
+| 다절점 RPV | 같음 | `rpv_model: multi_radial`, `rpv_radial_nodes` | 단일 노드와 비교 가능 |
+| 정체 공간·재고량 | `models/plenum/stagnant.py`, builder | `stagnant_volumes: state`, `pressure_closure.type: inventory` | 보존 재고 = 유로 + 정체 공간, 비교 전용 재고는 상태 없는 정체 공간 |
+| 유체 관성 | `system/inertia.py` | `fluid_inertia: true` | 독립 루프마다 루프 유량 상태 |
+| 격자 세분 | builder | `grid_refinement: 2` | 배관 셀 수 배수 (노심·SG 축셀 고정) |
+
+#### SG 축약 모델 (SG-R)
+
+이번 구현에서는 헬륨 관군 cross flow 상관식을 제외한다.
+헬륨에서 전열관으로의 열전달은 지정 관벽 온도와 유효 열전달계수를 사용하는 축약 모델로 계산한다.
+SG 2차측 물·증기 유동과 상변화는 계산 범위에 포함하지 않는다.
+
+- Q_i = h_eff,i A_i (T_He,i − T_wall,i(z, t)), h_eff = h_ref (|ṁ|/ṁ_ref)^n. 관벽 온도는 고도·시간 함수 경계다.
+- He가 잃은 열 = 외부 경계로 간 열 (관벽 축열 없음). 관벽 축열은 `wall_mode: computed`에서만 둔다.
+- h_ref는 He 측 유효 계수다. SG-0의 He–물 총괄 U를 이름만 바꿔 쓰지 않는다 (기준 온도·유량 지수가 다름).
+- 정상 시스템에서 He 출구 528.15 K로 h_ref를 보정하고 과도에 고정한다. HeatExchanger는 2차측 객체 없이 조립된다 (`external_boundary=True`).
+
+### 수치 처리
+
+- **정상→과도**: 정상 시스템의 보정 미지수(SG-0 U, SG-R h_ref, 순환기 speed0·drive_torque0, 반응도 기준온도, 우회 K_cal)를
+  `builder.steady_parameters`가 모아 과도 시스템에 고정값으로 넘긴다. 과도 residual에서 정상 열·수력 상태를 다시 확인한다. 유한 운전 이력의 붕괴열 군은 일치 초기 변화율을 구한다.
+  사건 실행기(`steady_then_transient`)도 같은 보정값을 쓴다.
+- **재시작**: 신호 꺾임점·사건마다 미분 상태(저장 열·질량·회전 속도·개도·선행핵)를 유지하고, 대수 상태와 변화율을 일치 초기화로 다시 푼다.
+  불연속 직후 큰 첫 residual에서 Newton이 느슨하게 멈추지 않도록 직전 해에서 다시 시작해 절대 기준을 맞춘다.
+- **조건 사건**: 수용 스텝에서 교차를 찾고, 직전 수용점에서 선형 보간 교차 시각까지 다시 적분한 뒤 지연(delay_s) 후 적용한다.
+- **희소 Jacobian 패턴**: 초기점과 상태 척도 × 1e-3으로 흔든 일반점의 유한차분 패턴 합집합을 쓴다.
+  초기 추정의 균일 엔탈피에서 ∂(에너지)/∂ṁ = 0이 되어 빠지던 항을 잡는다. 장치 블록 전체를 채우는 구조 패턴
+  (`SystemAssembly.block_sparsity`)은 노심 287개 상태 블록이 꽉 차 S0 폐루프에서 색 수가 19 → 380으로 늘어 쓰지 않는다.
+  builder가 `system.jacobian_sparsity`를 선언하면 그 패턴이 우선한다.
+- **수정 Newton (Jacobian 재사용)**: 반복 행렬 LU를 cj 변화 ±40 % 이내에서 재사용하고 DASSL 보정 계수 2/(1 + cj/cj_G)를 곱한다.
+  수렴이 느리면 갱신한다. 대표 사례에서 약 5배 빠르다. `solution.transient.jacobian_reuse: false`로 끌 수 있다.
+- **정상 밸브·제어기 식**: 정상 시스템은 평형식 x − x_t = 0을 쓴다. ẏ = 0에서 tanh 포화로 Jacobian 행이 0이 되는 것을 막는다.
+- **유체 관성**: 면 유량을 모두 미분 상태로 두면 저마하수 질량식이 미분 상태끼리를 묶어 지수 2가 된다.
+  그래서 계통 그래프의 독립 루프 수만큼만 루프 유량을 미분 상태로 둔다 (`system/inertia.py`).
+
+### 과도 확장 계약
+
+Component에 선택 메서드를 더했다. 기존 메서드와 residual 계약은 바뀌지 않는다.
+
+| 메서드·속성 | 쓰는 곳 | 뜻 |
+| --- | --- | --- |
+| `steady_parameters(y, context) -> dict` | builder `steady_parameters` | 정상 시스템의 보정 미지수·기준값을 과도 시스템에 넘긴다 |
+| `event_actions() -> {이름: f(t)}` | 과도 실행기 사건 | 사건 동작 (`trip`, `scram`, `open`, `close`). 반환값은 새 꺾임 시각 |
+| `breakpoints()` / `breakpoints` | 과도 실행기 | 기울기가 끊기는 시각. 이 시각에서 적분을 끊고 일치 초기화로 다시 시작 |
+| `inertia_loops` (Piping·노심 유체) | `system/inertia.py` | 루프 유량 상태 (키, 부호) — 면 운동량식에 (l/A) Σ 부호·q̇ |
+| `SystemAssembly.trial_hooks` / `bind(t, y)` | 물 유입 혼합 물성 | 시도 상태를 provider에 결합 (전역 조성) |
+| `HeliumProperties.composition_rate(p, h, ydot, context)` (선택) | 플레넘·배관·노심 질량식 | 전역 조성 변화의 밀도 변화 Σ ∂ρ/∂w ẇ |
+| `StateSignal.at(t, y, context)` | 제어기 출력 → 구동기 | 구동기 신호가 상태(제어기 출력)를 읽는다 |
+
+정상 조건 설정은 기준압(`p_sys − p0`) 또는 재고량(`M_total − M_target`, `pressure_closure.type: inventory`) 중 하나다.
+보존 재고는 유로 체적 + 상태 정체 공간(`stagnant_volumes: state`)이고, 상태 없는 정체 공간 추정은 비교 전용으로 따로 적는다.
+
+### 보존·범위·판정
+
+- 보존 (`validation/conservation.py`): builder가 등록한 에너지 원천(노심 출력, 축동력, SG·RCCS·SCHE·열구조체 경계 제거,
+  경계·파단·주입 엔탈피, 정체 공간 벽 열), 질량 원천(경계, 파단, 주입, 반응 탄소), 고체 축열(∫C dT)로 전역 수지를 계산한다.
+  물 유입이면 성분 수지도 계산한다.
+- 범위 검사 (`validation/range_checks.py`): He p·T, 흑연 c_p·k 표 온도, 노심 Re(층류 구간은 정보), 순환기 속도 비,
+  RCCS-1 공기 온도, 붕괴열 맞춤 시간(정보), 반응도 < β, 혼합 기체 희박 한계.
+- 판정: acceptance(시간 최대값) + 보존(질량 1e-4, 에너지 끝 1e-3) + 범위(위반 없음).
+
+### 이번 구현에서 제외한 것
+
+| 제외 | 이유·대체 |
+| --- | --- |
+| 대체 상태방정식 (실기체 He EOS) | R1 이상기체만. 6.4 MPa·250–1000 °C에서 압축인자 ≈ 1.00–1.01 (참고) |
+| 다중 상관식 선택 | McEligot(He 대류)·Churchill(마찰)만. 관군 cross flow 상관식 제외 (SG-R) |
+| 해법 대체 (pseudo-transient, Newton 실패 시 다른 해법) | 희소 Newton·DASSL만. 실패하면 원인·위치를 적고 멈춘다 |
+| SG 2차측 물·증기 유동·상변화 | SG-0 일정 온도 물 / SG-R 관벽 온도 경계 |
+| 국부 조성 차이 (물 유입) | 전역 균일 조성 근사 |
+| 공기 침입 (파단 역류) | 파단 유량은 방출만 |
+| 재안착 히스테리시스 (릴리프) | 개방 대역으로 매끄럽게 닫힘 |
+
+### 미확보 입력 (실행 전 MissingInputsError로 보고)
+
+| 입력 | 파일·키 | 쓰는 모델 |
+| --- | --- | --- |
+| 중성자 생성시간 Λ | operation `reactor.kinetics.generation_time_s` | 점동특성 |
+| 제어봉 삽입 시간 | operation `reactor.kinetics.scram.insertion_time_s` | 스크램 |
+| 순환기 성능곡선 c0–c2, 토크 곡선 b0–b2, 회전자 관성 | operation `compressor.*`, geometry `compressor.rotational_inertia_kg_m2` | 순환기 speed·inertia (M09) |
+| MLSV·SLSV 밸브 수치 | geometry `flow_network.nodes.mc_inlet_mlsv.valve`, `scs.nodes.slsv.valve` | 밸브 |
+| SCS 분기 고도·D_h, SCHE 유량 지수 | geometry `junctions.J20/J23.z_*`, `scs.nodes.*`, `scs.sche.flow_exponent` | SCS |
+| RCCS-1 굴뚝 높이, 패널 열용량 | geometry `rccs.rccs1.*` | RCCS-1 |
+| SG-R 관벽 온도 분포, 유량 지수 | operation `boundaries.sg_reduced.*` | SG-R |
+| HS-09 층 두께·면적, HS-10 층 두께, 플레넘 대류 계수, SG 공동 경계 | geometry `heat_structure_models.*` | 열구조체 |
+| 흑연–증기 반응 속도 계수 | 시나리오 `water_ingress.reaction.*` | 물 유입 반응 |
+| 블록별 조사량 (Ex. 2c) | 시나리오 `fluence_n_m2` | 온도·조사량 물성 |
+
+### 미해결 사항
+
+| 항목 | 현상 | 다음 단계 |
+| --- | --- | --- |
+| 장시간 저유량 구간 수치 정체 | 파단 사례 약 321 s(p ≈ 0.9 MPa, 주 유량 < 1 kg/s)부터 스텝이 1e-2 s로 줄고 수정 Newton이 반복 실패. 자연순환·SCS 기동도 수백 s 이후 같은 양상. 대표 사례는 300 s까지로 줄였다 | 매끄러운 상류 가중·\|ṁ\| 근사의 ε(현재 공칭 유량 × 1e-4)과 저유량 열전달 천이의 기울기를 점검, 저유량 전용 스텝 제어, 블록 구조 Jacobian 패턴과 비교 |
+| 물 유입 질량 오차의 시간 간격 의존 | 국부 질량식의 연쇄법칙형 ρ_w ẇ 항이 ρ ∝ 1/R_mix 곡률로 Δw² 오차를 쌓는다 (최대 스텝 20 s에서 2.6e-4 → 1 s에서 1.2e-5) | 보존형 질량 상태(체적별 M) 도입 또는 주입 중 스텝 제한 유지 |
+| SCS 실제 기동 시각 | S1b는 트립 후 5–7.5 min 기동인데 대표 사례는 정체 문제로 60 s에 기동 | 정체 해결 후 원래 시각으로 |
+
 ## Word·Excel 관리
 
 Word·Excel 문서, 생성 이력 JSON, 내부 검토 자료, 문서 생성·검수 도구와 문서 전용 검사는 로컬 PC에서 관리한다.
@@ -133,3 +290,41 @@ Word·Excel 문서, 생성 이력 JSON, 내부 검토 자료, 문서 생성·검
 저장소에는 이 안내와 입력 안내 Markdown, 변수·방정식 기준 CSV를 유지한다.
 수치 감사 도구 `scripts/audit_s0.py`와 계산 코드의 자동검사는 계속 Git에서 관리한다.
 문서 작업용 패키지와 생성·검수 절차는 로컬 문서 작업 환경에서 별도로 관리한다.
+
+
+## 사건·판정과 초기화 규칙
+
+조건 사건은 매 수용 스텝에서 검사하고, 교차 시각을 보간해 직전 수용점에서 다시 적분한 뒤 처리한다.
+지연이 있는 보호 사건과 같은 스텝에서 검출된 여러 사건은 발생 시각순으로 처리한다.
+교차 시각의 정확도는 계산 간격과 허용오차의 영향을 받는다.
+판정과 범위 검사는 모든 수용 계산점을 사용하며, CSV 출력 간격으로 판정 이력을 줄이지 않는다.
+알 수 없는 판정 항목과 유한하지 않은 한계값은 실행 전에 거부한다.
+
+유한 운전 이력의 붕괴열 군에는 일치 초기 변화율을 구한다.
+흑연–증기 반응 흡열은 연료 컴팩트가 아닌 흑연 블록에 배분하고,
+현열 에너지 수지에서 화학에너지로 전달된 열을 별도 항으로 기록한다.
+등온 정체 공간의 벽 열량에는 조성 변화에 따른 엔탈피·밀도 변화 항을 포함한다.
+
+물 유입 성분 수지는 별도로 기록한다. 시간 간격에 따른 질량·성분 오차와 장시간 저유량 정체는
+앞 절의 미해결 항목으로 유지한다.
+
+## 변수·방정식 기준표
+
+`docs/variable_registry.csv`는 기준 설계의 개념 변수와 실제 코드 상태의 대응을 관리한다.
+`registry_required=yes`는 해당 모델을 선택할 때 등록되는 독립 상태, `conditional`은 모드에 따라
+상태 또는 경계가 되는 항목, `no`는 유도값·입력·별칭·진단 또는 계산 범위 밖 항목이다.
+정상에서만 등록하는 보정 미지수는 과도에 매개변수로 전달하며 중복 상태로 등록하지 않는다.
+`runtime_name_pattern`의 `{fluid}`, `{pipe}`, `{plenum}`, `{circulator}`, `{valve}`, `{controller}` 등은
+`code_reference`에 적힌 장치 종류의 인스턴스 이름이다. `{port}`는 `helium_inlet`, `helium_outlet`,
+`helium_ports[i]`, `port`이며, `[i]`·`[i,j]`와 `{k}`는 0부터 시작하는 인덱스다.
+노심 `{region}`은 평균·고온 유로와 반사체·배럴, `{temperature}`는 `T_fuel`, `T_block`, `T`에 대응한다.
+
+`docs/equation_registry.csv`에는 코드의 residual ID 패턴, 식, 미지수·의존성, 식 개수와 residual 척도를 적는다.
+접속·장치마다 패턴의 개수를 적용하며, 정상 압력/재고 폐합은 기존 질량식 한 개를 교체한다.
+`derived.*`, `diagnostic.*`와 `0 independent` 항목은 열원·결합·보존 진단이며 DAE 식 개수에 더하지 않는다.
+상태 척도와 residual 척도는 서로 다르다. 유한 운전 이력의 붕괴열 초기값은 평형값 1로 강제하지 않는다.
+
+동기화 검사는 34개 정상·과도 구성에서 상태 이름 254개와 residual ID 652개를 대조했다.
+SG-R 관벽 지정/축열, 순환기 속도/관성, SCS, RCCS-1, 릴리프, 물 유입, PI 제어, 루프 관성을 포함하며,
+상태별 단위·종류와 중복 대응 여부, 미지수 수와 식 수의 일치를 확인했다.
+이 검사는 코드와 표의 대응 검사이며 입력자료·실험 비교 검증 상태는 각 행에서 별도로 표시한다.

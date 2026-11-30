@@ -115,6 +115,7 @@ class ParallelChannelCoreFluid(Component):
         self.name = name
         self.properties = properties
         self.p_sys_key = p_sys_key
+        self.inertia_loops = None          # {유로 라벨: [(루프 유량 키, 부호)]} (system/inertia.py)
         if not isinstance(delta_inert, (bool, np.bool_)):
             raise TypeError("delta_inert must be a bool")
         self.delta_inert = bool(delta_inert)
@@ -254,6 +255,33 @@ class ParallelChannelCoreFluid(Component):
             out[ch.label] = terms
         return out
 
+    def inertance(self, label):
+        ch = next(c for c in self.channels if c.label == label)
+        return float(np.sum(ch.dz / ch.A))
+
+    def bypass_K_calibration(self, t, y, context):
+        """정상해 dp_bypass_cal → 같은 압력손실을 주는 우회 유로 출구 면 형상손실계수 K_cal (calibrated_parallel용).
+
+        출구 면 형상손실은 K에 선형이므로 K_cal = dp_cal / (단위 K의 출구 면 손실)이다 (같은 상태에서 계산).
+        """
+        if self.bypass_fraction is None or self.bypass_index is None:
+            raise ValueError("bypass K calibration needs the type_I_fixed_fraction steady system")
+        k = self.bypass_index
+        ch = self.channels[k]
+        p_sys = float(context.get(y, self.p_sys_key))
+        s = self._channel_state(ch, y, np.zeros_like(y), context, p_sys)
+        base = np.asarray(self._face_terms(ch, s, k)["form"], dtype=float)
+        unit = self.face_K.get(ch.label, np.zeros(ch.n + 1)).copy()
+        unit[-1] += 1.0
+        trial = pl.channel_face_terms(s["m"], s["rho"], s["mu"], ch.A, ch.D_h, ch.dz, ch.dz_elev,
+                                      m_eps=self.m_eps[k], roughness=ch.roughness, phi_s=ch.phi_s,
+                                      inlet=("plenum", *self.inlet_K), outlet=("plenum", *self.outlet_K),
+                                      face_K=unit)
+        dp_unit = float(np.asarray(trial["form"], dtype=float)[-1] - base[-1])
+        if not dp_unit > 0:
+            raise ValueError("bypass outlet face has no forward flow for K calibration")
+        return float(context.get(y, self._ck(ch, "dp_bypass_cal"))) / dp_unit
+
     def _momentum(self, ch, s, k_index, p_in, p_out):
         n = ch.n
         p_left = np.concatenate(([p_in], s["p"]))
@@ -266,9 +294,14 @@ class ParallelChannelCoreFluid(Component):
             dp_cal[-1] = s["dp_cal"]
         l_over_A = flow.face_inertia_length(np.concatenate(([0.0], ch.dz)), np.concatenate(([1.0], ch.A)),
                                             np.concatenate((ch.dz, [0.0])), np.concatenate((ch.A, [1.0])))
+        loops = (self.inertia_loops or {}).get(ch.label)
+        if loops:
+            accel = sum(sign * float(s["ydot_ctx"].get(s["ydot"], key)) for key, sign in loops)
+            include, m_dd = True, np.full(n + 1, accel)
+        else:
+            include, m_dd = self.delta_inert, s["m_dot_dot"]
         r = flow.momentum_residual(p_left, p_right, dp_acc=acc, dp_fric=fric, dp_form=form + dp_cal,
-                                   dp_grav=grav, include_inertia=self.delta_inert, l_over_A=l_over_A,
-                                   m_dot_dot=s["m_dot_dot"])
+                                   dp_grav=grav, include_inertia=include, l_over_A=l_over_A, m_dot_dot=m_dd)
         return np.asarray(r, dtype=float)
 
     # -------------------------------------------------------------- residual
@@ -287,6 +320,7 @@ class ParallelChannelCoreFluid(Component):
         first_faces, last_faces, first_h, last_h = [], [], [], []
         for k, ch in enumerate(self.channels):
             s = self._channel_state(ch, y, ydot, context, p_sys)
+            s["ydot"], s["ydot_ctx"] = ydot, context
             if self.bypass_fraction is not None and k == self.bypass_index:
                 s["dp_cal"] = g(self._ck(ch, "dp_bypass_cal"))
             q = heat_rate[offset:offset + ch.n]
@@ -295,6 +329,9 @@ class ParallelChannelCoreFluid(Component):
                                        h_dot=s["h_dot"], p_sys_dot=p_sys_dot, q_wall=q, m_faces=s["m"],
                                        h_inlet_boundary=h_in_stream, h_outlet_boundary=h_out_stream,
                                        m_eps=self.m_eps[k])
+            comp_rate = getattr(self.properties, "composition_rate", None)
+            if comp_rate is not None:                # 전역 혼합 조성 변화의 밀도 변화 (system/composition.py)
+                cell["R_mass"] = cell["R_mass"] + ch.V * np.asarray(comp_rate(p_sys, s["h"], ydot, context))
             parts += [cell["R_mass"], cell["R_energy"], self._momentum(ch, s, k, p_in, p_out)]
             first_faces.append(s["m"][0])
             last_faces.append(s["m"][-1])

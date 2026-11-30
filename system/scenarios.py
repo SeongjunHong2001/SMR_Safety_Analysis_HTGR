@@ -79,6 +79,10 @@ def discover_scenarios(config_dir=None):
             reason = scenario_status_reason(data, filename)
             if reason:
                 pass
+            elif (data.get('solution') or {}).get('method') == 'transient':
+                # 과도 대표 사례는 메뉴가 아니라 system/transient.py 실행기로 돈다 (시험 전용 합성 입력 필요)
+                reason = (f"과도 대표 사례: python main.py --transient {Path(filename).with_suffix('').as_posix()} "
+                          "--condition <조건> (docs/model.md 과도 모델 절)")
             elif ((data.get('solution') or {}).get('method') not in {'solve_steady_state', 'steady_then_transient'} or
                   ((data.get('solution') or {}).get('method') == 'solve_steady_state' and data.get('id') != 'S0')):
                 reason = '현재 실행기가 지원하지 않는 시나리오 종류·풀이 방법'

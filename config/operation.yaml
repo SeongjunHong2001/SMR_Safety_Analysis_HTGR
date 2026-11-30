@@ -57,6 +57,38 @@ reactor:
       bypass: 0.0
     hot_channel_peaking_factor: 1.0      # 균일 분포라 고온채널 = 평균채널
 
+  # 점동특성·반응도 피드백 (mode_core_power = fission_plus_decay, fission_source = point_kinetics) — 2026-11-30 정리
+  #   노심 상태는 시나리오 reactor.kinetics_core_state로 고른다. 대표온도 정의는 models/core/power.py.
+  kinetics:
+    delayed_neutron_groups:                # [문헌] Keepin (1965) U-235 열중성자 6군 (초기노심 생성률 100 % U-235, PSID §4.2.5.2.1.2)
+      decay_constants_per_s: [0.0124, 0.0305, 0.111, 0.301, 1.14, 3.01]
+      relative_abundance: [0.033, 0.219, 0.196, 0.395, 0.115, 0.042]
+      source: "G.R. Keepin, Physics of Nuclear Kinetics (1965), U-235 thermal 6-group"
+    generation_time_s: null                # [미확보] 중성자 생성시간 Λ. PSID·R1 공개본에 수치 없음 (범위 검사 1e-5–5e-3 s)
+    core_states:
+      BOC_IC:                              # 초기노심 주기 초
+        beta: 0.0065                       # [원문] PSID Vol.1 §4.2.5.2.1.2 p.4.2-21
+        temperature_coefficients_per_kelvin:                # 온도계수 [Δk/k/K] (°C 차이 = K 차이)
+          fuel: -3.0e-5                    # [계산·근사] 등온 −7.0e-5 (700 °C) − 감속재 −4.0e-5 (800 °C). 온도점이 달라 근사
+          moderator: -4.0e-5               # [원문] PSID p.4.2-20 (800 °C 값)
+          reflector: 2.0e-5                # [원문] PSID p.4.2-18–19 (정상 운전 온도 범위, 정반응도)
+      EOC_EQ:                              # 평형노심 주기 말 (가장 덜 음수: 반응도 사고 보수적)
+        beta: 0.005                        # [원문]
+        temperature_coefficients_per_kelvin:
+          fuel: -2.6e-5                    # [계산·근사] 등온 −3.7e-5 (700 °C) − 감속재 −1.1e-5 (800 °C)
+          moderator: -1.1e-5               # [원문] 800 °C 값. 400–700 °C에서는 약간 양수 (PSID p.4.2-20) — 상수 근사의 한계
+          reflector: 3.0e-5                # [원문]
+      coefficient_source: "PSID Vol.1 (HTGR-86-024) §4.2.5.2.1.1, pp.4.2-18–4.2-20"
+    scram:
+      worth_dk_k: 0.09                     # [원문] PSID p.4.2-15: 외측 봉 묶음 트립 12.7 %Δρ(고온), 15장 해석에는 9 %Δρ로 낮춰 사용
+      insertion_time_s: null               # [미확보] 중력 낙하(토크 모터 제동) 삽입 시간 수치 없음
+      shape: linear
+  # 붕괴열 (mode_core_power = fission_plus_decay, decay_source = groups) — 보고서 [1] D7
+  decay_heat:
+    model: psid_table_4_2_15_fit           # physics.neutronics.psid_decay_groups (11군 비음 최소제곱, 표 대비 최대 2.5 %)
+    scale: 1.0                             # D7 ±30 % 민감도는 시나리오 reactor.decay_heat_scale로
+    operating_history: {type: infinite}    # [가정] 무한 운전 (PSID 표 정의와 같음). 유한 이력: {type: constant, duration_s}
+
 primary:
   initial_pressure_Pa: 6337300           # [계산] 6.3373 MPa(a). 하부(출구) 플레넘 절대압, 보고서 §4.4
   initial_pressure_location: lower_plenum   # 노드 230. p_sys를 등록하는 노드 (docs/model.md)
@@ -74,6 +106,20 @@ compressor:
   rated_heat_to_helium_W: 3100000        # [원문] 3.13 MW(t) (R22 Fig. 5.1-2). 전기 입력 3.60 MW(e)
   motor_power_W: 3200000                 # [원문] 4300 hp (R19). R22는 4250 hp
   pressurized_shutdown_speed_fraction: 0.20   # [원문] 가압 정지 시 20 % 속도 + 급수 15 % (R20 §7.3.2.4.3)
+  rated_efficiency: 0.805                # [계산] ΔP V̇ / Q_He = 91 kPa × (157.1/5.732) m³/s / 3.1 MW (축동력 전부 He 가열 가정)
+  performance_curve:                     # ΔP = (ρ/ρ_r) ΔP_r [c0 α² + c1 α ν − c2 ν|ν|] (models/compressor/performance.py)
+    c0: null                             # [미확보] M09 제조사 곡선
+    c1: null
+    c2: null
+    rated_density_kg_m3: 5.732           # [계산] 순환기 입구 (initial_distribution 지점 13)
+  torque_model: homologous               # 회전자 유체 토크 τ = (ρ/ρ_r) τ_r [b0 α² + b1 α ν + b2 ν|ν|]
+  torque_curve: {b0: null, b1: null, b2: null}   # [미확보] M09
+  loss_torque_coefficient_N_m_s: 0.0     # [원문 근거] 능동 자기베어링 (R19 §5.3.2) → 베어링 마찰 무시. 풍손은 유체 토크에 포함
+
+# SCS 순환기 (노드 410) — S1b·SCS 기동 사례. 성능곡선 미확보라 He 유량 지정 기동 이력으로 쓴다 (근사 모드)
+scs_circulator:
+  rated_mass_flow_kg_s: 11.6             # [원문] R19 Table 5.4-7 가압 설계점 He 유량
+  rated_heat_to_helium_W: 149000         # [원문] 침수형 유도전동기 149 kW (R19). He 가열 = 전동기 출력 전부 [가정]
 
 # ---------------------------------------------------------------------
 # 2) 정격 압력·온도 분포 (보고서 §4.4) — 정상상태 초기 추정값
@@ -149,11 +195,35 @@ boundaries:
     rated_helium_outlet_temperature_K: 528.15   # [원문] 255 °C. U 보정 목표
     rated_helium_inlet_temperature_K: 959.15    # [원문] 686 °C
 
+  # SG-R 축약 모델 (sg_heat_sink.model_level = SG-R) — 헬륨 → 전열관 외면 열전달만 계산한다
+  #   이번 구현에서는 헬륨 관군 cross flow 상관식을 제외한다.
+  #   헬륨에서 전열관으로의 열전달은 지정 관벽 온도와 유효 열전달계수를 사용하는 축약 모델로 계산한다.
+  #   SG 2차측 물·증기 유동과 상변화는 계산 범위에 포함하지 않는다.
+  sg_reduced:
+    wall_mode: specified                 # specified (관벽 온도 경계) | computed (관벽 축열, 외부 경계 컨덕턴스 필요)
+    wall_temperature:                    # 관벽(외면) 온도 고도 분포 [K]. [미확보] — 2차측 물·증기 온도 분포 자료 필요
+      z_m: null
+      T_K: null
+    flow_exponent: null                  # [미확보] h_eff ∝ |ṁ|^n (0 ≤ n ≤ 1). 관군 교차류 상관식을 쓰지 않으므로 지수만 입력
+    h_ref_W_m2K: null                    # 고정값을 쓰려면 입력. null이면 정상해에서 He 출구 온도로 보정 (calibration_target)
+    calibration_target_helium_outlet_K: 528.15   # [원문] SG He 출구 255 °C
+    computed_wall:                       # wall_mode = computed 에서만
+      heat_capacity_J_K: null            # [미확보] 셀별 관벽 열용량 (2.25Cr-1Mo·Alloy 800H 물성 미확보)
+      external_conductance_W_m2K: null
+      external_temperature: {z_m: null, T_K: null}
+
   # RCCS-0 고정 온도 경계 [원문] R1 Table I.10 #4. 위치와 방사율 0.80은 geometry.yaml rccs.boundary
   rccs:
     model_level: RCCS-0
     boundary_temperature_K: 303.15       # 30 °C. R3(INL)은 20 °C, 실제 플랜트 외기 설계값은 21 °C.
                                          #   사용자 결정 2026-11-27: system_loop도 30 °C 유지 (21 °C는 패널이 아닌 외기 온도)
+    ambient_temperature_K: 294.15        # [원문] RCCS-1 외기 21 °C (R19 Table 5.5-1). RCCS-0에는 쓰지 않음
+
+  # SCS 냉각수 경계 (S1b, SCS 기동) — R19 Table 5.4-7 가압 설계점
+  scs_water:
+    inlet_temperature_K: 316.15          # [원문] 43 °C
+    mass_flow_kg_s: 29.2                 # [원문]
+    cp_J_kgK: 4180.0                     # [문헌] 액체 물 316–505 K 평균 근사 (설계점 수지 23.2 MW 재현 ±3 %) [가정]
 
 # ---------------------------------------------------------------------
 # 4) 헬륨 재고량

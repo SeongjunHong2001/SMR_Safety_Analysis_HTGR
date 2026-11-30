@@ -52,6 +52,11 @@ conditions:
       heat_structures: [HS-01, HS-02, HS-03, HS-04, HS-05, HS-06, HS-07, HS-08, HS-09, HS-10]
       closed_junctions: [J20, J23]                 # SCS 분기 (SLSV 닫힘, 누설 무시 [가정])
       # 계산 영역 밖: cold annulus 120, hot duct 240, SG, 순환기, SCS
+    heat_structure_treatment:              # 노심·RPV 밖 열구조체 처리 (2026-11-30). 미구현 단열은 두지 않는다
+      HS-09: {treatment: adiabatic, basis: missing_data,
+              reason: "MCSS·세라믹 타일 두께(M05)·하부헤드 면적 미확보. R1 Ex. I-2 RPV 하부 경계도 단열"}
+      HS-10: {treatment: adiabatic, basis: missing_data,
+              reason: "UPTPS 단열층·판 두께와 상부 플레넘 대류 계수 미확보"}
 
     inlet_boundary:
       junction: J03                  # 120 → 130 (RV 입구)
@@ -107,10 +112,17 @@ conditions:
     description: 순환기·cross duct·SG-0 heat sink를 포함한 폐루프 정격 정상상태
     domain:
       nodes: [100, 110, 120, 130, 140, 150, 200, 210, 220, 230, 240, 300, 310, 320, 330, 340, 350]
-      heat_structures: [HS-01, HS-02, HS-03, HS-04, HS-05, HS-06, HS-07, HS-08, HS-09, HS-10, HS-11]
+      heat_structures: [HS-01, HS-02, HS-03, HS-04, HS-05, HS-06, HS-07, HS-08, HS-09, HS-10, HS-11, HS-13]
       closed_junctions: [J20, J21, J22, J23]   # SCS 대기, SLSV 닫힘 (누설 무시 [가정])
       # SG-0에서는 SG 2차측(500, J90·J91)과 전열관 HS-12를 계산하지 않는다.
-      # SG 용기 HS-13의 외측 공동 경계는 미확보라 단열로 둔다 [가정].
+    heat_structure_treatment:              # 2026-11-30. 미구현 단열은 두지 않고 이유·근거를 적는다
+      HS-09: {treatment: adiabatic, basis: missing_data,
+              reason: "MCSS·세라믹 타일 두께(M05)·하부헤드 면적·플레넘 대류 계수 미확보"}
+      HS-10: {treatment: adiabatic, basis: missing_data,
+              reason: "UPTPS 단열층·판 두께와 상부 플레넘 대류 계수 미확보"}
+      HS-11: {treatment: model}            # hot duct 단열층 76 mm + 구조관 13 mm (R8·R1), 양면 관 유동 대류
+      HS-13: {treatment: model,            # SG 용기 82.6 mm (R19), 안쪽 340 환형 상승부 대류
+              outer_adiabatic_reason: "SG 공동 경계 자료 없음 — 외면 단열 [가정, missing_data]"}
 
     pressure_closure:                      # docs/model.md 정상 초기화 제약
       type: pressure                       # p_sys − p_sys_initial = 0 (재고량 제약 대신, [제안] D2). 체적은 #31·#32에서 확보,
