@@ -480,6 +480,18 @@ def _make_one_structure(ctx, mk, cfg, treat, rccs_boundary_T):
             links.append(link.link())
             ctx.balance.energy_sources[f"{lname}_W"] = lambda t, y, ln=lname, c=ctx: float(
                 np.sum(ctx.system()._trial_context(t, y).heat_rates[f"{ln}.to_a"]))
+        elif s.get("temperature_K") is not None:
+            # Fixed cavity boundary: equal-area gray enclosure plus convection.
+            T_b, h = float(s["temperature_K"]), float(s["h_W_m2K"])
+            eps, eps_b = float(s["emissivity"]), float(s["enclosure_emissivity"])
+            if not (math.isfinite(T_b) and T_b > 0 and math.isfinite(h) and h >= 0
+                    and 0 < eps <= 1 and 0 < eps_b <= 1):
+                raise ValueError(f"{mk}.{side}: invalid fixed cavity boundary")
+            link = RadiationToBoundaryLink(lname, hs, side, T_boundary=T_b,
+                                           emissivity=1.0 / (1.0 / eps + 1.0 / eps_b - 1.0), h_conv=h)
+            links.append(link.link())
+            ctx.balance.energy_sources[f"{lname}_W"] = lambda t, y, ln=lname, c=ctx: float(
+                np.sum(ctx.system()._trial_context(t, y).heat_rates[f"{ln}.to_a"]))
         else:
             raise ValueError(f"{mk}.{side}: give node (+ correlation or h_W_m2K), radiation_to or adiabatic")
     ctx.balance.storage[f"{name}_J"] = (hs.heat_capacity, lambda y, c, h=hs: h.temperatures(y, c))

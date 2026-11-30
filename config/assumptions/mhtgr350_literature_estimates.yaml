@@ -1,0 +1,201 @@
+# MHTGR-350 문헌 기반 추정 입력 — 2026-12-01, PR #17 후속
+# 첨부 조사문 [1]–[8]과 추가 공학 판단을 코드의 식·좌표·현재 설계판에 맞춰 적용한다.
+# 원설계 확정값이 아닌 공학 가정이다. --assumptions로 명시적으로 적용하며
+# source/key/value는 실행 메타데이터의 assumptions에 기록된다.
+# test_only_transient_inputs.yaml과 함께 적용하지 않는다 (서로 다른 추정값).
+meta:
+  kind: engineering_estimates
+  source: "사용자 첨부: MHTGR-350 미확보 입력 조사 및 추론 정리, [1]–[10]"
+  date: "2026-12-01"
+  evidence:
+    kinetics:
+      keys: [operation.reactor.kinetics.generation_time_s, operation.reactor.kinetics.scram.insertion_time_s]
+      status: analogous_reactor_estimate
+      generation_time_range_s: [3.0e-4, 8.0e-4]
+      insertion_time_range_s: [5.0, 15.0]
+      source: "첨부 [1]–[2]; ANL/NSE-22/59 §2.4 (PB-HTGR Λ=6.519e-4 s), HTTR/HTR-10 유사값"
+      urls:
+        - https://publications.anl.gov/anlpubs/2022/09/177957.pdf
+        - https://www.tandfonline.com/doi/pdf/10.1080/18811248.2002.9715285
+      note: "Λ는 MHTGR 직접값이 아니다. 삽입 10 s는 기계적 행정이며 사건 검출·트립 지연과 별개."
+    circulator:
+      keys: [geometry.compressor.rotational_inertia_kg_m2, operation.compressor.performance_curve, operation.compressor.torque_curve]
+      status: engineering_estimate_not_manufacturer_map
+      inertia_range_kg_m2: [70.0, 120.0]
+      source: "첨부 [3]: 주순환기 치수·질량 분해 추정; 다항식은 제안 계수"
+      urls:
+        - https://inis.iaea.org/records/75whs-h4624/files/20016551.pdf?download=1
+        - https://publications.anl.gov/anlpubs/2023/03/181072.pdf
+      note: "코드는 -c2*nu*abs(nu): 첨부 c2=-0.55를 +0.55로 변환. c0+c1-c2=1, b0+b1+b2=1. 주순환기는 이미 단단 축류식이다."
+    valves:
+      keys: [geometry.flow_network.nodes.mc_inlet_mlsv.valve, geometry.scs.nodes.slsv.valve]
+      status: equivalent_loss_estimate
+      source: "첨부 [4]; 모델 K=K_open+K_throttle*(1/x_eff^2-1)로 폐쇄 K를 환산"
+      urls:
+        - https://inis.iaea.org/records/75whs-h4624/files/20016551.pdf?download=1
+      mlsv_reference_area_m2: 0.65
+      mlsv_closed_K: 280.0
+      slsv_closed_K: 10000.0
+      note: >-
+        MLSV 기존 A=1.039 m²와 K_open=0 (열림 손실은 J18에 포함)을 유지한다.
+        K_throttle=0.8*(1.039/0.65)^2, K_closed=280*(1.039/0.65)^2로 면적 기준을 맞춘다.
+        x_leak=sqrt(K_throttle/(K_closed-K_open+K_throttle)).
+        10% 설계 우회유량은 면적비가 아니므로 x_leak=0.1로 쓰지 않는다.
+        cracking_dp=0 Pa, full_open_dp=500 Pa는 첨부에 수치가 없는 추가 개방 모델 가정이며 민감도 확인 대상이다.
+        SLSV는 현재 지령식 isolation 근사를 유지한다. 실제 수동 flapper 동역학과 구별한다.
+    scs:
+      keys: [geometry.junctions.J20.z_from_m, geometry.junctions.J23.z_to_m, geometry.scs.nodes, geometry.scs.sche.flow_exponent]
+      status: geometry_and_correlation_estimate
+      source: "첨부 [5]; 하부 플레넘 중심선 원점에서 현재 RPV 하부 외면 원점으로 변환"
+      urls:
+        - https://inis.iaea.org/records/75whs-h4624/files/20016551.pdf?download=1
+        - https://ht.readthedocs.io/en/release/ht.conv_tube_bank.html
+      lower_plenum_center_z_m: 1.48535
+      shell_hydraulic_diameter_range_m: [0.020, 0.035]
+      flow_exponent_range: [0.60, 0.63]
+      note: >-
+        z_center=(1.0351+1.9356)/2. J20=z_center-0.75, J23=z_center-3.0.
+        포트는 플레넘 밖의 분기 접속면으로 근사하며 실제 노즐 도면으로 검증하지 않았다.
+        SCHE 상단=J20, 하단=상단-기존 길이 4 m, SCC 흡입=SCHE 하단.
+        기존 R19 2단 축류 SCC·11.6 kg/s 설계점은 첨부의 다른 설계판 원심식 2.89 kg/s와 섞지 않는다.
+    rccs:
+      keys: [geometry.rccs.rccs1.chimney_height_m, geometry.rccs.rccs1.panel_heat_capacity_J_K]
+      status: transferred_design_estimate
+      source: "첨부 [6]; ANL-ART-47 Table 4의 GA 실규모 형상 (NSTF 축소 시험장치 아님)"
+      urls:
+        - https://publications.anl.gov/anlpubs/2016/10/131187.pdf
+      source_total_height_m: 55.2
+      source_heated_length_m: 13.86
+      source_plenum_height_m: 1.83
+      source_heat_capacity_J_K: 3.34e+7
+      note: >-
+        비가열 굴뚝 55.2-13.86-1.83=39.51 m를 집중 부력식의 유효 높이로 근사한다.
+        실제 열기둥 밀도 적분을 대체하는 모델 가정이며 기준면 상충을 해소한 실측값이 아니다.
+        현재 R23 가열 길이 19.2 m·패널 면적을 유지하므로 C=3.34e7*19.2/13.86=4.62684e7 J/K로 환산한다.
+        첨부의 3.34e7 J/K를 19.2 m 패널에 그대로 적용하지 않는다. 기존 손실 K=9.83도 별도 검증 필요.
+    sg_wall:
+      keys: [operation.boundaries.sg_reduced.wall_temperature, operation.boundaries.sg_reduced.flow_exponent]
+      status: assumed_axial_profile_not_measured
+      source: "첨부 [7] 구간별 온도 범위와 냉단 약 215 °C; 구간 경계 고도는 추가 가정"
+      urls:
+        - https://inldigitallibrary.inl.gov/sites/sti/sti/6531061.pdf
+        - https://www.kns.org/files/pre_paper/21/210%EC%A0%95%EB%B2%95%EB%8F%99.pdf
+      note: >-
+        예열·비등·과열 평균 범위를 현재 SG 고도에 배치한다. 냉단 488.15 K와 마지막 셀 관벽 <528.15 K를 둔다.
+        예열부 평균 558–588 K를 냉단까지 적용하면 He 출구 보정 목표 528.15 K를 얻을 수 없다.
+        n=0.63은 He→관벽 계수용이며 He→물 총괄 U의 0.45–0.55와 구분한다.
+    structures:
+      keys: [geometry.heat_structure_models.HS-09_floor, geometry.heat_structure_models.HS-09_lower_head, geometry.heat_structure_models.HS-10, geometry.heat_structure_models.HS-13.outer]
+      status: geometry_and_boundary_estimate
+      source: "첨부 [8]; 하부 헤드는 코드 HS-09, 상부 헤드는 HS-10 (첨부의 번호와 반대)"
+      urls:
+        - https://inldigitallibrary.inl.gov/sites/sti/sti/6531061.pdf
+        - https://www.frontiersin.org/journals/energy-research/articles/10.3389/fenrg.2020.00129/full
+      note: >-
+        하부 헤드는 반구 내면 67.4 m² 가정. 기존 헤드 두께 0.133 m는 유지한다.
+        h는 강제대류 대표 상수(상부 100, 하부 140 W/m²/K)이며 사고 자연대류용 계수가 아니다.
+        SG 공동은 313.15 K, h=7.5, 방사율 0.8/0.9의 등면적 회색면 교환 근사.
+        MCSS·세라믹 타일·UPTPS 단열층·판의 네 두께는 아래 별도 공학 추정으로 채운다.
+    structure_layer_thicknesses:
+      status: engineering_judgment_estimate_not_documented_design
+      source: "사용자 지시: 원문값이 없어도 합리적인 공학 추정으로 채우고 추정임을 기록 (2026-12-01)"
+      basis_files:
+        - config/geometry.yaml#heat_structure_models
+        - data/properties/r1_benchmark_properties.yaml
+        - config/assumptions/test_only_transient_inputs.yaml
+      reference_temperature_K: 700.0
+      range_interpretation: "민감도 검토용 0.5–2배 범위이며 통계적 신뢰구간이나 설계 허용범위가 아니다."
+      note: >-
+        기존 합성 시험의 두께를 초기 후보로 삼고 현재 면적·재료 물성에 따른 열저항·질량 규모를 점검해 채택했다.
+        두께 숫자는 문헌·도면에서 확보한 값이 아닌 추가 공학 추정이다.
+        MCSS는 리브·지지기둥을 모두 재현한 구조 두께가 아니라 열저항·축열을 나타내는 등가 평판 두께다.
+        층간 접촉저항·복사 간극을 별도 모델링하지 않는 근사이며, 하중·좌굴·응력에 대한 구조 설계값이 아니다.
+        하부 두 층 합계 0.10 m, 상부 단열층·판·기존 헤드 합계 0.253 m는 해당 축방향 형상 범위보다 작다.
+      layers:
+        ceramic_tile:
+          key: geometry.heat_structure_models.HS-09_floor.layers[0].thickness_m
+          estimate_m: 0.05
+          sensitivity_range_m: [0.025, 0.10]
+          basis: "수 cm급 세라믹 단열 타일의 등가층 가정. 700 K의 k=0.554329로 R''≈0.0902 m²K/W; 금속판보다 단열층 저항이 지배한다."
+          estimated_mass_kg: 1818.935
+          estimated_heat_capacity_J_K: 2000828.5
+        mcss_plate:
+          key: geometry.heat_structure_models.HS-09_floor.layers[1].thickness_m
+          estimate_m: 0.05
+          sensitivity_range_m: [0.025, 0.10]
+          basis: "지지부를 축약한 50 mm Alloy 800H 열적 등가판. A=27.77 m², rho=7800으로 약 10.8 t; R''≈0.00281 m²K/W."
+          estimated_mass_kg: 10830.3
+          estimated_heat_capacity_J_K: 5577604.5
+        uptps_insulation:
+          key: geometry.heat_structure_models.HS-10.layers[0].thickness_m
+          estimate_m: 0.10
+          sensitivity_range_m: [0.05, 0.20]
+          basis: "상부 헤드 열차폐용 100 mm 섬유 단열 등가층. 700 K의 k=0.0941로 R''≈1.063 m²K/W; 금속판 저항의 약 946배."
+          estimated_mass_kg: 431.232
+          estimated_heat_capacity_J_K: 487292.16
+        uptps_plate:
+          key: geometry.heat_structure_models.HS-10.layers[1].thickness_m
+          estimate_m: 0.02
+          sensitivity_range_m: [0.01, 0.04]
+          basis: "단열재 보호·지지판을 20 mm Alloy 800H 등가판으로 근사. A=33.69 m²에서 약 5.26 t; R''≈0.00112 m²K/W."
+          estimated_mass_kg: 5255.64
+          estimated_heat_capacity_J_K: 2706654.6
+  unresolved: []                  # 현재 대표 8개 사례의 필수 입력 기준; 선택하지 않은 확장 모드는 별도
+geometry:
+  compressor:
+    rotational_inertia_kg_m2: 95.0
+  flow_network:
+    nodes:
+      mc_inlet_mlsv:
+        valve:
+          K_throttle: 2.044063431952663
+          leakage_area_fraction: 0.05337605126836238
+          cracking_dp_Pa: 0.0
+          full_open_dp_Pa: 500.0
+          opening_time_s: 5.0
+          closing_time_s: 5.0
+  junctions:
+    J20: {z_from_m: 0.73535}
+    J23: {z_to_m: -1.51465}
+  scs:
+    nodes:
+      sche_shell: {hydraulic_diameter_m: 0.025, z_inlet_m: 0.73535, z_outlet_m: -3.26465}
+      scs_circulator: {z_inlet_m: -3.26465}
+      slsv:
+        valve:
+          flow_area_m2: 0.40
+          K_open: 0.8
+          K_throttle: 0.8
+          leakage_area_fraction: 0.00894427190999916
+          opening_time_s: 5.0
+          closing_time_s: 5.0
+    sche: {flow_exponent: 0.60}
+  rccs:
+    rccs1: {chimney_height_m: 39.51, panel_heat_capacity_J_K: 4.626839826839827e+7}
+  heat_structure_models:
+    HS-09_floor:
+      layers: [{thickness_m: 0.05}, {thickness_m: 0.05}]    # [공학 추정] 세라믹 타일 / MCSS 열적 등가판
+      inner: {h_W_m2K: 140.0}
+      outer: {h_W_m2K: 100.0}
+    HS-09_lower_head:
+      area_m2: 67.4
+      inner: {h_W_m2K: 140.0}
+    HS-10:
+      layers: [{thickness_m: 0.10}, {thickness_m: 0.02}, {}] # [공학 추정] 단열층 / 보호판; 기존 헤드 두께 유지
+      inner: {h_W_m2K: 100.0}
+    HS-13:
+      outer: {temperature_K: 313.15, h_W_m2K: 7.5, emissivity: 0.8, enclosure_emissivity: 0.9}
+operation:
+  reactor:
+    kinetics:
+      generation_time_s: 6.5e-4
+      scram: {insertion_time_s: 10.0}
+  compressor:
+    performance_curve: {c0: 1.45, c1: 0.10, c2: 0.55}
+    torque_curve: {b0: 0.40, b1: 1.20, b2: -0.60}
+  boundaries:
+    sg_reduced:
+      wall_temperature:
+        z_m: [-12.02, -11.0375, -10.055, -9.0725, -7.1075, -4.16, -2.33, -1.47]
+        T_K: [488.15, 518.15, 573.15, 643.15, 658.15, 753.15, 833.15, 873.15]
+      flow_exponent: 0.63

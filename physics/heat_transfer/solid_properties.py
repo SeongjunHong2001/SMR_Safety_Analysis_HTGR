@@ -5,8 +5,9 @@
 열전도도 (mode)
     "ex2b_fixed"          R1 Table AIV.1 고정값 (Ex. 2a·2b): 컴팩트 20, 균질 연료블록 37, H-451 66, 2020 35, Alloy 800H 17.8,
                           세라믹 0.91, 단열재 0.175, RPV 40 W/(m·K)
-    "temperature_fluence" 온도·조사량 의존 (Ex. 2c 방식): H-451 Table AIV.2 (조사량 선형 보간, T 300–1900 K 제한),
+    "temperature_fluence" 온도·조사량 의존 (Ex. 2c 방식): H-451 Table AIV.2 (조사량 선형 보간, T 300–1800 K 제한),
                           2020 Table AIV.5 (구간별 다항·지수), 세라믹·단열재 AIV.10·11 다항식, 금속은 상수.
+                          H-451 고온 상한은 경험식 유효범위 1800 K로 제한한다 (저온 300 K 하한은 기존 정의 유지).
                           조사량은 재료별 스칼라 fluence_n_m2 (R1 블록별 맵은 참가자 한정이라 영역 대표값으로 받는다)로 준다.
                           컴팩트·균질 연료블록 k는 AMEC 행렬(B 계수)이 필요해 고정값을 유지한다 [가정, 문서화].
 비열 (R1 Table AIV.3): 흑연 cp = 4184 (c0 + c1 T + c2/T + c3/T² + c4/T³ + c5/T⁴), T 300–2000 K 제한.
@@ -129,7 +130,9 @@ class R1SolidProperties:
 
     def _h451(self, T):
         tab = self._h451_k
-        Tc = np.clip(np.asarray(T, dtype=float), *tab["temperature_clamp_K"])
+        lo, hi = tab["temperature_clamp_K"]
+        hi = min(hi, tab["empirical_range_K"][1])
+        Tc = np.clip(np.asarray(T, dtype=float), lo, hi)
         phi = min(float(self.fluence["graphite_H451"]) / float(tab["fluence_unit_n_m2"]), float(tab["fluence_clamp"]))
         pts = [float(r["fluence"]) for r in tab["table"]]
         polys = [np.asarray(r["a"], dtype=float) for r in tab["table"]]

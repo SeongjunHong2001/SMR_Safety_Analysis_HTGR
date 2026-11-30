@@ -207,17 +207,19 @@ class GraphiteSteamReaction:
         self.k0, self.Ea, self.n, self.A = float(k0), float(Ea_J_mol), float(order), float(area_m2)
 
     def rate(self, t, y, context):
-        props = self.props
-        w = props.w
-        R, _ = props._mix()
-        # 성분 몰분율 → 증기 분압 (p_sys 기준)
-        p = float(context.get(y, "p_sys"))
-        n_i = np.concatenate(([max(1.0 - w.sum(), 0.0) / 0.004002], w / np.array([props.M[k] for k in TRACKED])))
-        x_h2o = n_i[1] / n_i.sum()
+        p_h2o, _ = self.partial_pressures(y, context)
         T_g = self.power.representative_temperatures(y, context)["moderator"]
-        p_h2o = max(x_h2o * p, 0.0)
         # p^n (n < 1)은 0에서 기울기가 무한 → 1 Pa 정규화 ((p + 1)^n − 1), p ≫ 1 Pa에서 차이 무시 [문서화]
         return self.A * self.k0 * np.exp(-self.Ea / (8.314462618 * T_g)) * ((p_h2o + 1.0) ** self.n - 1.0)
+
+    def partial_pressures(self, y, context):
+        """Global-mixture steam and hydrogen partial pressures [Pa]."""
+        props = self.props
+        w = np.maximum(np.asarray(props.w, dtype=float), 0.0)
+        n_i = np.concatenate(([max(1.0 - w.sum(), 0.0) / 0.004002],
+                              w / np.array([props.M[k] for k in TRACKED])))
+        p = max(float(context.get(y, "p_sys")), 0.0)
+        return p * n_i[1] / n_i.sum(), p * n_i[3] / n_i.sum()
 
     def species_source(self, t, y, context):
         r = self.rate(t, y, context)
@@ -230,3 +232,45 @@ class GraphiteSteamReaction:
     def heat_from_solid(self, t, y, context):
         """반응 흡열 [W] (고체에서 빠짐, 양수)."""
         return self.props.dH_reaction * self.rate(t, y, context)
+
+
+class LangmuirHinshelwoodReaction(GraphiteSteamReaction):
+    """H-451 kinetic mass-fraction rate, DOE-HTGR-88111 §4.3.2.1/Table 4.3-1.
+
+    f_dot = K1*p_H2O/(1 + K2*p_H2**n + K3*p_H2O)*Fb*Fc [1/s],
+    Kj = kj*exp(-Ea_j/(R*T)); molar rate = f_dot*M_graphite/M_C.
+    Coefficients use Pa and J/mol, not the handbook's OXIDE percent/hour units.
+    Fixed reacting mass and modifiers are short-time approximations; graphite
+    depletion, transport limitation and the Grade-2114 BLH model are excluded.
+    """
+
+    REQUIRED = ("k1_per_s_Pa", "k2_per_Pa_n", "k3_per_Pa", "Ea1_J_mol", "Ea2_J_mol", "Ea3_J_mol",
+                "hydrogen_order", "burnoff_factor", "catalyst_factor", "gas_constant_J_molK")
+
+    def __init__(self, props, power, *, coefficients, graphite_mass_kg):
+        self.props, self.power = props, power
+        for key in self.REQUIRED:
+            if coefficients.get(key) is None:
+                raise ModelInputMissing(f"water_ingress.reaction.{key} (H-451 LH coefficient)")
+        self.c = {key: float(coefficients[key]) for key in self.REQUIRED}
+        self.graphite_mass_kg = float(graphite_mass_kg)
+        if (not all(np.isfinite(v) and v > 0 for v in self.c.values())
+                or not np.isfinite(self.graphite_mass_kg) or self.graphite_mass_kg <= 0
+                or self.c["hydrogen_order"] > 1):
+            raise ValueError("LH coefficients and reacting graphite mass must be finite and positive; 0 < n <= 1")
+
+    def fractional_rate(self, T, p_h2o, p_h2):
+        """Local carbon mass fraction consumed per second, independently evaluable."""
+        if not np.isfinite(T) or T <= 0 or not all(np.isfinite(p) and p >= 0 for p in (p_h2o, p_h2)):
+            raise ValueError("LH needs T > 0 K and finite nonnegative partial pressures")
+        c = self.c
+        RT = c["gas_constant_J_molK"] * T
+        K1 = c["k1_per_s_Pa"] * np.exp(-c["Ea1_J_mol"] / RT)
+        K2 = c["k2_per_Pa_n"] * np.exp(-c["Ea2_J_mol"] / RT)
+        K3 = c["k3_per_Pa"] * np.exp(-c["Ea3_J_mol"] / RT)
+        return K1 * p_h2o / (1.0 + K2 * p_h2 ** c["hydrogen_order"] + K3 * p_h2o) \
+            * c["burnoff_factor"] * c["catalyst_factor"]
+
+    def rate(self, t, y, context):
+        T = self.power.representative_temperatures(y, context)["moderator"]
+        return self.fractional_rate(T, *self.partial_pressures(y, context)) * self.graphite_mass_kg / self.props.M_C

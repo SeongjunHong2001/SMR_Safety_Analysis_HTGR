@@ -43,7 +43,7 @@ HAMSTER는 주어진 운전조건에서 헬륨이 얼마나 흐르고, 장치 �
 | --- | --- | --- |
 | 순환기 | 유량 이력. 헬륨에 더해지는 열은 정격 3.1 MW를 기준으로 유량에 따라 변함 | 필요한 압력 상승량(승압). 모터 정지 후의 회전수·유량 감소 속도는 예측하지 않음 |
 | 증기발생기(SG) | 물 온도 466.15 K. 초기 헬륨 출구 528.15 K에 맞춘 열전달계수 | 입력 변화 후 헬륨 출구 온도·제거열. 관벽·물의 축열과 상변화는 생략 |
-| 압력용기(RPV) | 벽 두께 방향을 한 온도로 표현. 상·하부 헤드(HS-09·10)는 두께 자료가 없어 단열(시나리오에 근거 기록) | 높이별 온도. 벽 안팎의 온도차는 계산하지 않음 |
+| 압력용기(RPV) | 기본 S0는 벽 두께 방향을 한 온도로 표현하고 상·하부 헤드를 단열 처리. 선택 과도 조건에서는 공학 추정 두께로 HS-09·10 모델 사용 | 높이별 온도. 기본 S0는 벽 안팎 온도차를 계산하지 않음 |
 | hot duct 벽·SG 용기 (`system_loop`) | HS-11 단열층·구조관, HS-13 용기 벽 다층 전도. SG 용기 외면은 자료가 없어 단열 [가정] | 벽 온도와 헬륨과 주고받는 열 |
 | 용기 냉각(RCCS) | 303.15 K의 고정 온도 경계 | 용기에서 빠져나가는 열. 공기 순환과 패널 축열은 생략 |
 
@@ -133,13 +133,14 @@ S0 정상상태 위에 과도 해석 모델을 붙였다. 모델은 시나리오
 builder 조립 → 정상 초기화 → 과도 시스템으로 이전 → 사건·꺾임점마다 재시작 적분 → 보존·범위 판정 → 결과 파일.
 
 - **코드 완성**: 아래 모델은 모두 이 순서로 조립·계산된다 (`tests/transient`, 대표 사례 8개).
-- **자료 검증**: 아직 아니다. 미확보 입력이 많아 대표 사례는 시험 전용 합성 값(`config/assumptions/test_only_transient_inputs.yaml`)으로 돌렸다.
+- **자료 검증**: 아직 아니다. 문헌 기반 추정값은 `config/assumptions/mhtgr350_literature_estimates.yaml`로 적용한다.
+  기존 시험 전용 합성 입력은 코드 회귀시험용으로 유지한다. 어느 입력도 독립 실험에 대한 검증 완료를 뜻하지 않는다.
   결과 메타데이터의 `verification_status`가 이 둘을 나눠 적는다.
 
 ### 실행
 
 ```text
-python main.py --transient transient_cases --condition power_change --assumptions config/assumptions/test_only_transient_inputs.yaml --calibration config/calibration/s0_pressure_loss_K.yaml
+python main.py --transient transient_cases --condition power_change --assumptions config/assumptions/mhtgr350_literature_estimates.yaml --calibration config/calibration/s0_pressure_loss_K.yaml
 python scripts/run_transient_cases.py --sensitivity
 ```
 
@@ -180,13 +181,13 @@ python scripts/run_transient_cases.py --sensitivity
 | RCCS-1 공기 루프 | `models/rccs/rccs.py` | `rccs.model_level: RCCS-0/RCCS-1`, `ambient_temperature_K` | R23 패널 형상 [원문], 굴뚝 높이 **null** (상충), 패널 열용량 **null** |
 | SCS 분기 (순환기·SLSV·SCHE) | `models/heat_exchanger/water_cooler.py`, builder 다중 포트 | `domain.nodes`에 400·410·420, `shutdown_cooling_operating`, `scs.helium_flow_kg_s`, `water_*` | UA = R19 설계점 LMTD [계산], D_h·고도·유량 지수 **null** |
 | 파단 감압 | `models/boundary/boundary.py` | `break: {node, z_m, area_m2, discharge_coefficient, back_pressure_Pa}` | 면적 81.7 cm² [원문 PSID], Cd 입력 |
-| 물 유입 | `system/composition.py` | `water_ingress: {node, mass_flow_kg_s, temperature_K, composition, reaction}` | 성분 물성 JANAF 근사 [대조 필요], 반응 속도 **null** |
+| 물 유입 | `system/composition.py` | `water_ingress: {node, mass_flow_kg_s, temperature_K, composition, reaction}` | 성분 물성 JANAF 근사 [대조 필요], H-451 LH 원문 계수·반응 질량 근사 |
 | 경계조건·제어기 | `models/boundary`, `system/control.py` | 신호, PI 제어기 | — |
 | 우회 유량 보정 | `models/core/fluid.py` | `bypass_model: calibrated_parallel` (↔ `type_I_fixed_fraction` 비교) | 정상에서 11 %로 K_cal 보정 → 과도에 전달·메타 저장 |
 | 고체 물성 | `physics/heat_transfer/solid_properties.py` | `solid_properties_mode: temperature_fluence`, `fluence_n_m2` | 컴팩트 ρ·cp R1 TRISO 혼합 [계산], 조사량 맵 참가자 한정 → 영역 대표값 |
 | 출력 분포 | `models/core/power.py` | `operation.reactor.power_distribution` | 균일 [가정] (builder가 기록), 고온 유로 첨두계수 |
 | 연료 최고온도 위치 | `models/core/solid.py` 출력 | — | 컴팩트 평균(`T_fuel`)과 중심(`T_compact_center`) 분리, TRISO 모델 없음 |
-| 열구조체 | `models/heat_structure` | `heat_structure_treatment: {HS-xx: model / adiabatic + reason + basis}` | HS-11·HS-13 자료 있음, HS-09·HS-10 두께 **null** (M05) |
+| 열구조체 | `models/heat_structure` | `heat_structure_treatment: {HS-xx: model / adiabatic + reason + basis}` | HS-11·HS-13 자료 있음, HS-09·HS-10 미확보 두께는 공학 추정 파일로 채움 (M05) |
 | 다절점 RPV | 같음 | `rpv_model: multi_radial`, `rpv_radial_nodes` | 단일 노드와 비교 가능 |
 | 정체 공간·재고량 | `models/plenum/stagnant.py`, builder | `stagnant_volumes: state`, `pressure_closure.type: inventory` | 보존 재고 = 유로 + 정체 공간, 비교 전용 재고는 상태 없는 정체 공간 |
 | 유체 관성 | `system/inertia.py` | `fluid_inertia: true` | 독립 루프마다 루프 유량 상태 |
@@ -273,6 +274,74 @@ Component에 선택 메서드를 더했다. 기존 메서드와 residual 계약�
 | HS-09 층 두께·면적, HS-10 층 두께, 플레넘 대류 계수, SG 공동 경계 | geometry `heat_structure_models.*` | 열구조체 |
 | 흑연–증기 반응 속도 계수 | 시나리오 `water_ingress.reaction.*` | 물 유입 반응 |
 | 블록별 조사량 (Ex. 2c) | 시나리오 `fluence_n_m2` | 온도·조사량 물성 |
+
+### 문헌 추정 입력 적용 (2026-12-01)
+
+위 표의 기준 config는 원설계 미확보 상태를 `null`로 보존한다.
+[문헌 추정 파일](../config/assumptions/mhtgr350_literature_estimates.yaml)을 `--assumptions`로 주면
+누락된 수치만 채우고 파일 경로·키·값을 실행 결과에 기록한다. `meta.evidence`에는 항목별 문헌·URL·범위·가정이 있다.
+기존 합성 입력과 값이 다르므로 두 파일을 함께 적용하지 않는다. S0 압력손실 보정 파일은 그대로 적용할 수 있다.
+
+| 항목 | 적용값·해석 |
+| --- | --- |
+| 점동특성 | Λ=6.5e-4 s, 기계적 삽입 10 s. 유사 HTGR 추정이며 트립 지연은 사건 설정에 따로 둔다 |
+| 주순환기 | I=95 kg·m², c=(1.45, 0.10, **+0.55**), b=(0.40, 1.20, -0.60). 코드의 `-c2` 규약으로 부호 변환 |
+| 밸브 | MLSV/SLSV 행정 5 s. 폐쇄 K=280/10000을 현재 식의 누설 면적비로 환산. MLSV 기존 면적과 J18의 열림 손실 배분 유지 |
+| SCS | 하부 플레넘 중심 z=1.48535 m를 더해 J20=0.73535, J23=-1.51465 m. SCHE D_h=0.025 m, 지수 0.60. 실제 노즐 도면 검증 필요 |
+| RCCS | 비가열 길이 39.51 m를 집중 부력식 유효 높이로 근사. 현재 가열 길이 19.2 m를 유지하므로 C_panel=4.62684e7 J/K로 길이 환산 |
+| SG-R | He→관벽 지수 0.63, 예열·비등·과열 범위를 가정한 T(z). 냉단 관벽은 출구 목표 528.15 K보다 낮게 둠. 구간 경계 고도는 측정값이 아님 |
+| 열구조체 | 하부 헤드는 코드 HS-09, 상부는 HS-10. 하부 반구 면적 67.4 m² 가정, 플레넘 h=100–140 W/(m²·K). 기존 헤드 두께 0.133 m 유지 |
+| SG 공동 | 고정 313.15 K, h=7.5 W/(m²·K), 방사율 0.8/0.9. 현재 S0의 명시적 외면 단열 지령이 우선하며, 이 지령을 제거한 조건에서 새 경계를 사용 |
+
+첨부에 없는 네 층 두께도 추가 공학 추정으로 채운다. 기존 합성 시험 값을 후보로 삼아 현재 면적·재료 물성으로
+열저항·질량·열용량의 규모를 점검하고 채택했다. `meta.evidence.structure_layer_thicknesses`에 개별 추정임을 기록한다.
+
+| 층 | 추정 두께 | 민감도 검토 범위 | 700 K에서 면적당 열저항 | 추정 질량 |
+| --- | --- | --- | --- | --- |
+| HS-09 세라믹 타일 | 50 mm | 25–100 mm | 0.0902 m²K/W | 1.82 t |
+| HS-09 MCSS 열적 등가판 | 50 mm | 25–100 mm | 0.00281 m²K/W | 10.83 t |
+| HS-10 UPTPS 섬유 단열층 | 100 mm | 50–200 mm | 1.063 m²K/W | 0.431 t |
+| HS-10 UPTPS 보호·지지 등가판 | 20 mm | 10–40 mm | 0.00112 m²K/W | 5.26 t |
+
+두께는 문헌·도면에서 확보한 값이 아닌 공학 추정이다. 민감도 범위는 대표값의 0.5–2배이며 통계적 신뢰구간이 아니다.
+열저항은 `R''=t/k(700 K)`, 질량은 `rho*A*t`로 계산했다. 세라믹·섬유 단열층이 금속판보다 큰 열저항을 갖고,
+층 두께 합계는 해당 노드의 축방향 형상 범위보다 작다. MCSS·UPTPS의 판은 열저항·축열용 등가 평판이며
+리브·지지기둥·층간 접촉저항을 별도로 재현하지 않는다. 하중·좌굴·응력에 대한 구조 설계값으로 해석하지 않는다.
+`feature_matrix`는 HS-09·HS-10을 `model`로 선택해 이 추정값으로 계산한다.
+SG-R의 관벽 계산 모드에 필요한 열용량·외부 컨덕턴스, 블록별 조사량 원본 맵도 추가 자료가 필요하다.
+플레넘의 상수 h는 강제대류 대표값으로, 사고 자연대류를 검증한 계수가 아니다.
+RCCS의 13.86 m 출처 형상과 현재 R23 형상을 서로 같은 설계판으로 간주하지 않는다.
+
+물 유입 시나리오의 합성 반응식은 H-451 Langmuir–Hinshelwood 식으로 바꿨다.
+원문 [DOE-HTGR-88111 Rev.0 §4.3.2.1, Table 4.3-1](https://digital.library.unt.edu/ark:/67531/metadc708244/m2/1/high_res_d/714896.pdf)의
+SI 계수 k=(900, 110, 30), Ea=(274000, 74660, 95850) J/mol, n=0.75, R=8.314를 적용한다.
+원문 음수 E_j는 코드의 `exp(-Ea_j/RT)` 양수 Ea로 저장한다.
+속도는 흑연 질량분율/s이므로 가열 연료블록 흑연 웹의 기하 체적×1740 kg/m³를 곱하고 탄소 몰질량으로 나눠 mol/s로 바꾼다.
+수소 억제항과 증기 포화항을 포함하며 기존 power-law 형식도 지원한다.
+Fb=Fc=1, 반응 질량 고정, 균일 조성·대표 흑연 온도는 추가 모델 가정이다.
+흑연 소모, 반응물 확산 제한, 고온·고분압에서의 BLH 보정은 포함하지 않으므로 장시간·고전환율 예측에 적용하지 않는다.
+[ORNL/TM-2018/1057](https://info.ornl.gov/sites/publications/Files/Pub119320.pdf)은 고전 LH 식의 적용 한계를 설명한다.
+
+`feature_matrix`의 대표 조사량은 H-451 3e25, 영구반사체 2020 1e23 n/m² (E>0.18 MeV)로 기록한다.
+이는 블록별 맵이 아닌 영역별 가정값이다. H-451 k(T)의 고온 외삽은 경험식 유효 상한 1800 K에서 제한한다.
+
+문헌·공학 추정 파일은 46개 입력을 채운다. `power_change`, `circulator_trip`, `natural_circulation`, `valve_cycle`,
+`scs_start`, `break_depressurization`, `water_ingress`, `feature_matrix`의 필수 입력 검사와 정상 조립의 식·미지수 수 일치를 확인했다.
+2026-12-01 수치 실행 결과는 다음과 같다. 자료 검증 완료 판정은 하지 않는다.
+네 층 두께 추정 추가 전에는 Git에서 관리하는 자동시험과 새 시험을 분할 실행해 **377 passed, 1 skipped**를 확인했다.
+두께 추정 추가 후 관련 시험은 **17 passed**다. 입력 누락 보고, 정격점 부호, 밸브 폐쇄 손실 환산, 고도·열용량 환산,
+LH SI 속도·수소 억제·질량/열 원천, 공동 경계 조립과 H-451 고온 제한을 검사한다.
+
+| 계산 | 계산 시간 | 상대 질량 오차 최댓값 | 상대 에너지 오차(끝) | 수치 판정 |
+| --- | --- | --- | --- | --- |
+| 반응도 변화 | 20 s | 3.53e-9 | 4.65e-4 | PASS |
+| 순환기 트립 | 20 s | 9.12e-7 | 3.70e-4 | PASS; 저유량 스크램 약 4.46 s |
+| 물 유입·H-451 LH | 90 s | 1.16e-5 | 1.61e-5 | PASS |
+| SG-R·RCCS-1·SG 공동·조사량 물성 | 1 s | 3.52e-16 | 9.89e-8 | PASS; **HS-09/10은 두께 미확보로 단열 처리한 부분 구성** |
+| 네 층 공학 추정 추가 후 `feature_matrix` | 20 s | 5.28e-16 | 4.34e-7 | PASS; **HS-09·HS-10을 모델링**, 원래 벤치마크의 하부 경계 단열은 유지 |
+
+마지막 행은 별도의 조건 덮어쓰기 없이 문헌·공학 추정 파일로 실행했다. 여덟 대표 사례 모두 필수 입력 누락이 없으며,
+네 층 두께는 원문값이 아니라 공학 추정으로 결과의 `assumptions`에 기록된다.
 
 ### 미해결 사항
 

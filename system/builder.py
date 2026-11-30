@@ -317,6 +317,12 @@ def _fingerprint_scope(geometry, operation, condition):
     for mk in list(models):
         if not any(mk == hs or mk.startswith(f"{hs}_") for hs in modeled):
             models.pop(mk)
+        else:
+            treatment = next(treat[hs] for hs in modeled if mk == hs or mk.startswith(f"{hs}_"))
+            for side in ("inner", "outer"):
+                if treatment.get(f"{side}_adiabatic_reason"):
+                    # This boundary is overridden; its unused estimates must not invalidate S0 K.
+                    models[mk][side] = {"adiabatic": None}
     if (condition.get("stagnant_volumes") or "comparison_only") != "state":
         for v in (_get(geo, "flow_network.stagnant_volumes") or {}).values():
             if isinstance(v, dict):
@@ -750,7 +756,11 @@ def check_inputs(inputs: ScenarioInputs) -> list:
                 s = m.get(side) or {}
                 if s.get("node") is not None and s.get("correlation") != "pipe":
                     need(s, "h_W_m2K", gf, f"{pre}{side}.", "플레넘 대류 계수")
-                if "adiabatic" in s and not s.get("adiabatic") and not t.get(f"{side}_adiabatic_reason"):
+                if s.get("temperature_K") is not None and not t.get(f"{side}_adiabatic_reason"):
+                    for key in ("h_W_m2K", "emissivity", "enclosure_emissivity"):
+                        need(s, key, gf, f"{pre}{side}.", "고정 공동 경계")
+                if ("adiabatic" in s and not s.get("adiabatic") and s.get("temperature_K") is None
+                        and not t.get(f"{side}_adiabatic_reason")):
                     missing.append(MissingInput(sf, f"{cpath}.heat_structure_treatment.{hs}.{side}_adiabatic_reason",
                                                 "단열 이유"))
     if cond.get("break"):
@@ -759,6 +769,18 @@ def check_inputs(inputs: ScenarioInputs) -> list:
     if cond.get("water_ingress"):
         for k in ("node", "mass_flow_kg_s", "temperature_K"):
             need(cond, f"water_ingress.{k}", sf, f"{cpath}.")
+        rx = cond["water_ingress"].get("reaction")
+        if rx:
+            reaction_model = rx.get("model", "power_law")
+            if reaction_model == "langmuir_hinshelwood":
+                from system.composition import LangmuirHinshelwoodReaction
+                keys = LangmuirHinshelwoodReaction.REQUIRED + ("mass_basis", "graphite_density_kg_m3")
+            elif reaction_model == "power_law":
+                keys = ("k0_mol_m2_s_Pa_n", "activation_energy_J_mol", "pressure_order", "effective_area_m2")
+            else:
+                raise ValueError(f"unknown water_ingress.reaction.model {reaction_model!r}")
+            for key in keys:
+                need(rx, key, sf, f"{cpath}.water_ingress.reaction.", "흑연–증기 반응식 입력")
     return missing
 
 
@@ -1472,9 +1494,24 @@ def _make_composition(ctx, he, boundaries, comps, units, by_name):
     sources = {"injection": lambda t, y, c: comp_vec * float(c.get(y, inj.port.m_dot))}
     rx = wi.get("reaction")
     if rx:
-        reaction = GraphiteSteamReaction(he, ctx.parts["power"], k0=rx.get("k0_mol_m2_s_Pa_n"),
-                                         Ea_J_mol=rx.get("activation_energy_J_mol"), order=rx.get("pressure_order"),
-                                         area_m2=rx.get("effective_area_m2"))
+        reaction_model = rx.get("model", "power_law")
+        if reaction_model == "langmuir_hinshelwood":
+            from system.composition import LangmuirHinshelwoodReaction
+            if rx.get("mass_basis") != "fuel_block_graphite":
+                raise ValueError("LH reaction.mass_basis must be fuel_block_graphite (heated graphite web only)")
+            density = rx.get("graphite_density_kg_m3")
+            if density is None or not math.isfinite(float(density)) or float(density) <= 0:
+                raise ValueError("LH graphite_density_kg_m3 must be finite and positive")
+            mass = sum(float(col.V_block[col.fuel].sum()) for col in ctx.parts["solid"].columns) * float(density)
+            reaction = LangmuirHinshelwoodReaction(he, ctx.parts["power"], coefficients=rx, graphite_mass_kg=mass)
+            ctx.model_assumptions.append("H-451 LH: 가열 연료블록 흑연 질량 고정, 전역 균일 조성·대표온도, Fb/Fc 상수; "
+                                         "확산 제한·흑연 소모·고온/고압 BLH 보정 제외")
+        elif reaction_model == "power_law":
+            reaction = GraphiteSteamReaction(he, ctx.parts["power"], k0=rx.get("k0_mol_m2_s_Pa_n"),
+                                             Ea_J_mol=rx.get("activation_energy_J_mol"), order=rx.get("pressure_order"),
+                                             area_m2=rx.get("effective_area_m2"))
+        else:
+            raise ValueError(f"unknown water_ingress.reaction.model {reaction_model!r}")
         sources["reaction"] = reaction.species_source
         lp_key = by_name[units["core"].outlets[0]].downstream
         plen = ctx.plenum_of(lp_key)
@@ -1499,8 +1536,9 @@ def _make_composition(ctx, he, boundaries, comps, units, by_name):
         # transferred into chemical energy must therefore be an explicit sink.
         ctx.balance.energy_sources["reaction_chemical_energy_W"] = lambda t, y: -reaction.heat_from_solid(
             t, y, ctx.system().context)
-        ctx.active["graphite_steam_reaction"] = {k: rx.get(k) for k in ("k0_mol_m2_s_Pa_n", "activation_energy_J_mol",
-                                                                       "pressure_order", "effective_area_m2", "source")}
+        ctx.active["graphite_steam_reaction"] = dict(rx, model=reaction_model)
+        if reaction_model == "langmuir_hinshelwood":
+            ctx.active["graphite_steam_reaction"]["effective_graphite_mass_kg"] = reaction.graphite_mass_kg
         ctx.parts["reaction"] = reaction
     comp = PrimaryComposition(he, inventory_fn=lambda t, y, c: total_helium_inventory(ctx.inventory, t, y, c),
                               sources=sources, steady=ctx.steady)

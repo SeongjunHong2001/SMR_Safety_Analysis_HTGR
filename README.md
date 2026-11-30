@@ -43,10 +43,12 @@ python main.py --scenario power_80_percent.yaml --output-dir output/results/my_c
 `config/scenarios/transient_cases.yaml`의 대표 사례로 실행한다.
 
 ```text
-python main.py --transient transient_cases --condition power_change --assumptions config/assumptions/test_only_transient_inputs.yaml --calibration config/calibration/s0_pressure_loss_K.yaml
+python main.py --transient transient_cases --condition power_change --assumptions config/assumptions/mhtgr350_literature_estimates.yaml --calibration config/calibration/s0_pressure_loss_K.yaml
 ```
 
-미확보 입력은 config에 `null`로 남아 있다. 대표 사례는 **시험 전용 합성 값**으로만 실행되며, 이 실행은 코드 동작 확인이고 자료 검증이 아니다.
+기준 config의 `null`은 문헌 추정 파일로 채운다. 파일의 `meta.evidence`에 출처·URL·범위·변환식·추가 가정을 기록했다.
+이는 검증된 장치 입력이 아니며 실행 결과의 `assumptions`에 남는다. MCSS·UPTPS 네 층 두께도 공학 추정값과 민감도 범위를 기록해 `feature_matrix`에 적용한다.
+기존 `test_only_transient_inputs.yaml`은 코드 회귀시험 전용이며 문헌 추정 파일과 함께 적용하지 않는다.
 모델·입력·제외 항목·미해결 사항은 [모델·개발·검증 안내](docs/model.md)의 과도 모델 절에 있다.
 
 ## 상세 안내
