@@ -211,3 +211,26 @@ M_he_loop = sum_i rho_i * V_i
 이력이 없으면 경로와 항목을 알려주는 오류로 중단해야 한다.
 현재 G0는 합성 결합 시험과 기존 데모까지만 통과했으며 실제 HTGR
 정상상태 또는 LOFC 결과를 제공하지 않는다.
+
+## 7. 과도 확장 계약 (2026-11-30)
+
+과도 모델 추가로 Component에 선택 메서드를 더했다. 기존 메서드와 잔차 계약은 바뀌지 않는다.
+
+| 메서드·속성 | 쓰는 곳 | 뜻 |
+| --- | --- | --- |
+| `steady_parameters(y, context) -> dict` | builder `steady_parameters` | 정상 계의 보정 미지수·기준값을 과도 계에 넘긴다 (SG U·h_ref, 순환기 speed0·drive_torque0, 반응도 기준온도, 우회 K_cal) |
+| `event_actions() -> {이름: f(t)}` | 과도 실행기 사건 | 사건 동작 (`trip`, `scram`, `open`, `close`). 반환값은 새 꺾임 시각 |
+| `breakpoints()` / `breakpoints` | 과도 실행기 | 기울기가 끊기는 시각. 이 시각에서 적분을 끊고 일치 초기화로 다시 시작 |
+| `inertia_loops` (Piping·노심 유체) | `system/inertia.py` | 루프 유량 상태 (키, 부호) — 면 운동량식에 (l/A) Σ 부호·q̇ |
+| `SystemAssembly.trial_hooks` / `bind(t, y)` | 물 유입 혼합 물성 | 시도 상태를 provider에 결합 (전역 조성) |
+| `HeliumProperties.composition_rate(p, h, ydot, context)` (선택) | 플레넘·배관·노심 질량식 | 전역 조성 변화의 밀도 변화 Σ ∂ρ/∂w ẇ |
+| `StateSignal.at(t, y, context)` | 제어기 출력 → 구동기 | 구동기 신호가 상태(제어기 출력)를 읽는다 |
+
+HeatExchanger는 2차측 객체 없이 조립할 수 있다 (`external_boundary=True`, SG-R).
+이번 구현에서는 헬륨 관군 cross flow 상관식을 제외한다.
+헬륨에서 전열관으로의 열전달은 지정 관벽 온도와 유효 열전달계수를 사용하는 축약 모델로 계산한다.
+SG 2차측 물·증기 유동과 상변화는 계산 범위에 포함하지 않는다.
+
+정상 폐합은 기준압(`p_sys − p0`) 또는 재고량(`M_total − M_target`, `pressure_closure.type: inventory`) 중 하나다.
+보존 재고는 유로 체적 + 상태 정체 공간(`stagnant_volumes: state`)이고, 상태 없는 정체 공간 추정은 비교 전용으로 따로 적는다.
+모델별 식·입력·제외 항목은 [과도 모델](transient_models.md)에 있다.

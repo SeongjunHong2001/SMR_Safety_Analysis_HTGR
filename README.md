@@ -84,6 +84,22 @@ config에 필요한 값이 `null`이면 계산하지 않고, 빠진 파일·키�
 결과는 균일 출력분포 [가정], R1 고정 물성, 일부 도면해석 형상 위의 초기 모델 값이다.
 근거와 한계는 [구현 현황](docs/implementation-status.md)과 [Role 5 인수인계](docs/handoffs/role5.md)에 있다.
 
+## 과도 실행 (코드 검증 단계)
+
+```bash
+python main.py --transient transient_cases --condition power_change \
+  --assumptions config/assumptions/test_only_transient_inputs.yaml \
+  --calibration config/calibration/s0_pressure_loss_K.yaml
+python scripts/run_transient_cases.py --sensitivity       # 대표 사례 8개 + dt·격자 민감도
+```
+
+정상 초기화(S0 조건) → 과도 계 이전 → 신호 꺾임점·사건마다 재시작 적분 → 보존·범위 판정 → 결과 파일 순서로 돈다.
+대표 사례: 반응도 계단(점동특성), 순환기 트립·관성 코스트다운·MLSV 체크밸브, 자연순환, SLSV 개폐, SCS 기동,
+파단 감압, 물 유입, 선택 모델 묶음(SG-R·RCCS-1·열구조체·다절점 RPV·우회 보정·재고량 폐합).
+미확보 입력(Λ, 순환기 곡선·관성 M09, 밸브·SCS 수치, RCCS-1 굴뚝 높이, SG-R 관벽 온도 등)은 config에 `null`이고,
+대표 사례는 **시험 전용 합성 값**으로만 돈다 — 코드 완성 확인이며 자료 검증이 아니다.
+모델·입력·제외 항목은 [과도 모델](docs/transient_models.md)에 있다.
+
 ## 시험
 
 ```bash
@@ -101,6 +117,7 @@ python scripts/compare_variable_registry.py
 | `tests/physics` | 물성·FVM 커널·압력손실·열전달 |
 | `tests/components` | 장치 단독: 노심 유체·고체, 플레넘·배관·순환기, RPV·RCCS-0, SG-0 |
 | `tests/integration` | builder, S0 두 조건 실행, K 보정, 데모 |
+| `tests/transient` | 과도 커널 해석해(점동특성·붕괴열·노즐), 새 장치 보존·해석해, 계통 과도(반응도 계단·선택 모델·제어기). 긴 사례는 `HTGR_SLOW=1` |
 
 ## 현재 제공 범위
 
@@ -110,11 +127,13 @@ python scripts/compare_variable_registry.py
 | 시간적분 | 구현 | DASSL, 일치 초기화, 정상상태 풀이, 희소 Jacobian |
 | 헬륨 물성·열전달 (Role 2·3) | 초기 모델 | R1 헬륨 물성, 1D FVM·압력손실, McEligot 대류, 전도·복사, R1 고체 물성(Ex. 2b) |
 | 노심 (Role 2·3) | 초기 모델 | 병렬 3유로 유체(평균·고온·우회), 단위격자 고체, 지정 출력(균일 [가정]) |
-| 플레넘·배관·순환기 (Role 2) | 초기 모델 | 0D 플레넘, 1D 배관, 유량 지정 순환기. MLSV 밸브·순환기 감속 없음 |
-| RPV·RCCS·SG (Role 4) | 초기 모델 | RPV 측벽, RCCS-0 고정 온도 경계, SG-0 일정 온도 물 열침원. SG-1/2, RCCS-1, 헤드 열구조체 없음 |
+| 플레넘·배관·순환기·밸브 (Role 2) | 과도 모델 | 0D 다중 포트 플레넘, 1D 배관, 순환기(유량 지정·성능곡선·관성 ODE, 축동력 가열), 체크·차단·릴리프 밸브, 정체 공간 |
+| RPV·RCCS·SG·열구조체 (Role 4) | 과도 모델 | RPV 단일/다절점, RCCS-0·RCCS-1 공기 루프, SG-0·SG-R(관벽 온도 경계), SCHE, HS-09·10·11·13 |
+| 점동특성·붕괴열 (Role 3) | 과도 모델 | 6군 점동특성, 온도 피드백, 스크램, PSID 붕괴열 군, 지정 총출력과 분리 모드 |
+| 파단·물 유입·제어 (Role 5) | 과도 모델 | 임계·아임계 파단, 전역 조성 물 유입·흑연 반응, 시간 신호 경계, PI 제어기, 유체 관성 |
 | builder·실행기·K 보정 (Role 5) | 구현 | config → 계통 조립, 정상해·검증·유지 적분·출력, PSID 설계손실 K 보정 |
 | HTGR 정상상태 (S0) | 실행 가능 | `core_benchmark`, `system_loop` |
-| 사고 과도 (LOFC) | 실행 불가 | 시나리오 처리, 점동특성·붕괴열, 순환기 성능곡선·관성(M09) 필요 |
+| 과도 (대표 사례) | 코드 완성, 자료 미검증 | `system/transient.py`. 원자로 사고 해석(S1–S3)은 미확보 입력 확보 후 |
 
 [형상](config/geometry.yaml)·[운전](config/operation.yaml) 설정의 `null`은 미정 값이다(0이 아니다).
 값마다 근거를 [원문]·[계산]·[도면해석]·[가정]·[제안]으로 표시했다.

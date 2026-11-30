@@ -42,6 +42,13 @@ builder는 필수값이 빠진 채 실행하면 파일 경로와 키를 포함�
 스키마의 조건부 항목을 해당 mode별로 검증하고 fixture 자동 사용을
 막는 시험을 추가한다.
 
+## 과도 시나리오 키 (2026-11-30)
+
+과도 조건(`initial_condition`, `overrides`, `events`, `end_time_s`)과 모델 선택 키(`reactor.power_mode`, `circulator.boundary_type`,
+`mlsv`, `sg_heat_sink.model_level: SG-R`, `rccs.model_level: RCCS-1`, `scs`, `break`, `relief_valve`, `water_ingress`,
+`heat_structure_treatment`, `rpv_model`, `bypass_model: calibrated_parallel`, `stagnant_volumes`, `pressure_closure.type: inventory`,
+`fluid_inertia`, `controllers`, `grid_refinement`, `solid_properties_mode`)는 [과도 모델](transient_models.md)에 정리했다.
+
 ## 실제 builder가 읽는 키 (2026-11-27, Role 5 `system/builder.py`)
 
 builder는 실행 전에 조건의 계산 영역에 필요한 키를 모두 검사한다(`check_inputs`).

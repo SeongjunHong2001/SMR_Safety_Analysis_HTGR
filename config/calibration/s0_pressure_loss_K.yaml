@@ -9,48 +9,48 @@ meta:
     condition: system_loop
     targets: geometry.yaml pressure_loss_calibration.segments.*.design_Pa (PSID R19
       Table 5.3-5)
-  created_utc: '2026-11-28T01:56:53+00:00'
+  created_utc: '2026-11-30T10:25:04+00:00'
   code_version:
-    commit: 7bcb152e0e32d493c7c2dd9e70360144ce68def1
-    branch: role5/s0-builder-calibration
+    commit: 9da2fb2ddb801f83f202b1103bfed874aea9cca8
+    branch: feat/transient-models
     dirty: true
   depends_on_assumptions: []
   input_fingerprint:
-    version: 1
-    sha256: 3638a791182f01e80dcfc0701cb1d6d5e55c9430d55049d8503fb9ac7c1c17f5
+    version: 2
+    sha256: c3bfab9ae792c647d822b54e2ddb3038924af5ab80fbda2cb23233afad89364a
     parts:
-      geometry: 4d43929ff49cb36eb1c630cd4728f1df30ea7f2559150e099ade4d01217c4d85
+      geometry: b3de13e3922f280149c0c3a8ed70d87b90756a457897e3e18cb2d8cfac69da7c
       operation: a11679e9fca9d6c9163c01c0063e01a2fe921ba597d69bceffca27c7a5269c40
-      condition: b8d702c3a1ef0fbfdc3ab3a51906b0845428ed75c2a9ca0b0932391162f0a430
+      condition: 405935047950d16ee42ecff3cbe54903244da8aced9f15fba64a0a4f0bdccf2f
       helium_properties: 596374f6b7e6a0168ba4966e885f644488d6b718b37e5f890a525c653dd88144
-      solid_properties: ba6d1e04f99331c0439ede45920675c7e1b6cf5f019af5a1e12def3efe228488
+      solid_properties: 9b49d25814d006dcec87e8991dfc08cecf1e68d910b3690f07734049483c3b9d
   iterations: 3
   segments_Pa:
     mc_outlet_to_core_inlet:
       target: 3400.0
       irreversible: 3400.0
       gravity: 0.0
-      acceleration: 1476.829
+      acceleration: 1476.945
     riser:
       target: 4800.0
       irreversible: 4800.0
-      gravity: 714.547
-      acceleration: -1473.445
+      gravity: 714.512
+      acceleration: -1473.518
     core:
       target: 34500.0
       irreversible: 34499.997
-      gravity: -463.659
-      acceleration: 759.397
+      gravity: -463.642
+      acceleration: 759.396
     core_outlet_plenum:
       target: 15800.0
       irreversible: 15800.0
       gravity: 0.0
-      acceleration: 3141.509
+      acceleration: 3141.552
     hot_duct:
       target: 4800.0
       irreversible: 4800.0
       gravity: 0.0
-      acceleration: -3141.509
+      acceleration: -3141.595
     sg_inlet_plenum:
       target: 2100.0
       irreversible: 2100.0
@@ -78,21 +78,21 @@ meta:
 geometry:
   junctions:
     J02:
-      K_form: -0.067651
+      K_form: -0.067738
     J05:
-      K_form: 1.653685
+      K_form: 1.653521
     J06:
-      K_form: 14.812714
+      K_form: 14.811113
     J07:
-      K_form: 14.812714
+      K_form: 14.811113
     J12:
-      K_form: 4.52943
+      K_form: 4.529361
     J13:
       K_form: 0.484297
     J14:
-      K_form: 26.053923
+      K_form: 26.053925
     J16:
-      K_form: 409.195161
+      K_form: 409.195162
     J17:
       K_form: 9.383296
     J18:

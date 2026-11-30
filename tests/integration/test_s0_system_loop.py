@@ -27,7 +27,8 @@ def run(tmp_path_factory):
 def test_loop_ledger_and_closure(run):
     steady, ver = run.steady, run.transient
     reg, ids = steady.built.system.registry, steady.built.system.residual_ids()
-    assert reg.size == len(ids) == 481 and ver.built.system.registry.size == 480
+    # 481 + HS-11 hot duct 벽 (2 축셀 × 4 노드) + HS-13 SG 용기 (3 × 3) = 498 (2026-11-30, 열구조체 모델)
+    assert reg.size == len(ids) == 498 and ver.built.system.registry.size == 497
     assert sum(n == "p_sys" for n in reg.names) == 1 and reg.spec("p_sys").owner == "primary_loop"
     assert "lower_plenum.steady_pressure_closure" in ids and "sg.secondary.U_calibration" in ids
     assert steady.residual_norm < 1e-6 and ver.residual_norm < 1e-6     # 정상해가 교체 전 과도 잔차도 만족

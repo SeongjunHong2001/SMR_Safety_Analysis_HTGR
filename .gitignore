@@ -6,6 +6,7 @@ output/results/*.csv
 output/results/*.json
 output/logs/*
 output/figures/*
+output/transient_cases/
 outputs/
 !output/results/.gitkeep
 !output/logs/.gitkeep

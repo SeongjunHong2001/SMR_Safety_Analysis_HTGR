@@ -2,6 +2,10 @@
 
 2026년 11월 25일 공통 계약 v3의 G0 골격이 [PR #5](https://github.com/SeongjunHong2001/SMR_Safety_Analysis_HTGR/pull/5)로 `main`에 병합됐다(병합 SHA `52016a8`). STEP 01B에서 읽기 전용 trial과 열경계 연결을, STEP 01C에서 HeatExchanger 상위 Composite·변수표 동기화·저마하수 폐루프 수학 계약을 보완했다.
 
+2026-11-30: 과도 모델을 표준 경로에 붙였다 (점동특성·붕괴열, 순환기 관성, 밸브, SCS, 파단, 물 유입, RCCS-1, SG-R, 열구조체,
+다절점 RPV, 우회 보정, 재고량 폐합, 유체 관성, 경계·제어기). 모두 코드 완성이며 자료 검증은 아니다 — 미확보 입력은
+`config/assumptions/test_only_transient_inputs.yaml`(시험 전용 합성 값)로 대표 사례만 돌렸다. 자세한 내용은 [과도 모델](transient_models.md).
+
 2026-11-27 기준으로 Role 1–4 초기 모델과 Role 5 builder·실행기가 들어와 **S0 정상상태 두 조건(core_benchmark, system_loop)을 config에서 조립해 푼다.** 두 조건 모두 가정 파일 없이 config만으로 돈다(형상 빈칸은 #31·#32에서 R19·R1 치수·도면으로 채움). 압력손실 K는 PSID 설계손실로 보정했다(`config/calibration/`). LOFC(G4)는 시작하지 않았다.
 
 ## 게이트 (Role 5 지시서 STEP D-4)
@@ -12,7 +16,8 @@
 | G1 역할별 단독 | pass (초기 모델) | `tests/physics` 58개, `tests/components` 34개: 물성·압력손실·FVM 커널, 노심 유체, 플레넘·배관·순환기, 노심 고체·출력·결합, RPV·RCCS-0, SG-0 단독 보존·범위 시험 | MLSV 밸브, 순환기 성능곡선·관성 M09 (2), 실제 출력분포·점동특성·붕괴열 (3), SG-1/2·RCCS-1·헤드 HS-09/10 (4) |
 | G2 실제 접속 | pass | `system/builder.py`가 연결부 표로 조립: system_loop 481 미지수 = 잔차 481, p_sys 단일 소유(하부 플레넘), 정상 폐합 1개(`lower_plenum.mass` → p_sys − p0), 유체 포트 전부 연결, Core→RPV→RCCS-0 열링크 3개. 희소 Jacobian 구조 rank 정칙(`validate_for_solve`), 일치 초기화 성공 | 도면해석 개략값: 110·350 분배(R19 Fig. 5.3-4, ±30 %), 330 하부 경판 깊이 (1). 원문 상세 도면 없음 |
 | G3 정상상태 | partial | 정상해·과도 잔차 재확인 ≤ 1.04e-7(scaled), 무외란 DASSL 10 s 표류 3.6e-8, 전역 질량 오차 4e-16, 에너지 오차 7e-10(상대). 열수지: SG 352.67 MW = 350 + 3.1 − 0.43 MW. R1 노심 출구 960.5 K(참고 960.15 K), RPV 최고 463 K < 643.15 K(판정 통과). K 보정(`config/calibration/s0_pressure_loss_K.yaml`) 후 PSID 구간 설계손실 9개 일치(1 Pa 이내), 순환기 승압 91.93 kPa(PSID 91.0), 지점 압력 ±3.5 kPa. He 재고량 2,547.8 kg(R22 2,585, −1.4 %). core_benchmark는 가정 없이 노심 Δp 20.7 kPa(R3 19.95) | Ex. 2 출력분포 파일 없음(균일 가정) (1/3), 순환기 성능곡선·관성 미확보(M09, LOFC용) (1), pseudo-transient fallback 미구현 (5) |
-| G4 과도/LOFC | not started | 출력 +10 % 램프 3 s 과도에서 질량 보존 2.5e-10, 에너지 수지 끝값 8e-5 (합성 아닌 실제 모델 과도의 보존 시험일 뿐 LOFC 아님) | `system/scenario.py`(STEP C), loss_of_flow.yaml, 순환기 감속·붕괴열 입력 (1/2/3/5) |
+| G4 과도/LOFC | partial (코드 완성, 자료 미검증) | `system/transient.py` 사건 재시작 적분, 대표 사례 8개(`config/scenarios/transient_cases.yaml`), `tests/transient`. 반응도 계단 즉발 도약·코스트다운 상사 해석해 비교, 보존 판정 | Λ·스크램 삽입 시간, 순환기 곡선·관성(M09), 밸브·SCS 수치, RCCS-1 굴뚝 높이, SG-R 관벽 온도, HS-09/10 두께, 반응 속도식 (1/2/3/4) |
+| G4 이전 기록 | — | 출력 +10 % 램프 3 s 과도에서 질량 보존 2.5e-10, 에너지 수지 끝값 8e-5 (합성 아닌 실제 모델 과도의 보존 시험일 뿐 LOFC 아님) | `system/scenario.py`(STEP C), loss_of_flow.yaml, 순환기 감속·붕괴열 입력 (1/2/3/5) |
 
 ## 기능별 상태
 

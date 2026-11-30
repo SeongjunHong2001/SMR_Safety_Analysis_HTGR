@@ -1,0 +1,206 @@
+# =====================================================================
+# 과도 모델 대표 사례 (코드 검증용) — 담당 5, 2026-11-30
+# =====================================================================
+# 목적: 새 과도 모델(점동특성·붕괴열, 순환기 관성, 밸브, SCS, 파단, RCCS-1, SG-R, 열구조체, 재고량 폐합)이
+#   표준 경로(builder → 정상 초기화 → 과도 이전 → 사건 재시작 적분)에서 선택·계산되는지 확인한다.
+# 입력: 미확보 값은 config/assumptions/test_only_transient_inputs.yaml (시험 전용 합성 값)로 채운다.
+#   그래서 이 사례 결과는 코드 완성 확인이며 자료 검증이 아니다 (meta verification_status).
+# 실행: python main.py --transient transient_cases --condition <c> --assumptions config/assumptions/test_only_transient_inputs.yaml
+#        --calibration config/calibration/s0_pressure_loss_K.yaml
+# 조건은 initial_condition(S0 조건)을 overrides로 고쳐 쓴다. 단위 SI, 신호 형식은 system/signals.py.
+# =====================================================================
+name: transient_cases
+id: TV
+classification: code_verification
+default_condition: power_change
+
+conditions:
+  # -------------------------------------------------------------------
+  power_change:
+    description: 외부 반응도 계단 +20 pcm (t = 10 s) — 점동특성, 지발중성자 6군, 연료·감속재·반사체 온도 피드백, 붕괴열 군
+    initial_condition: steady_state/system_loop
+    overrides:
+      reactor:
+        power_mode: fission_plus_decay
+        fission_source: point_kinetics
+        decay_source: groups
+        kinetics_core_state: BOC_IC
+        external_reactivity: {type: step, at_s: 10.0, before: 0.0, after: 2.0e-4}
+      stagnant_volumes: state
+    end_time_s: 300
+    events: []
+    acceptance:
+      fuel_temperature_max_K: 1873.15      # 1600 °C (보고서 D9)
+
+  # -------------------------------------------------------------------
+  circulator_trip:
+    description: 주순환기 트립 → 관성 코스트다운, MLSV 체크밸브, 저유량 스크램(점동특성), 축동력 가열
+    initial_condition: steady_state/system_loop
+    overrides:
+      circulator: {boundary_type: inertia, heat_model: shaft_power}
+      mlsv: check_valve
+      reactor:
+        power_mode: fission_plus_decay
+        fission_source: point_kinetics
+        decay_source: groups
+        kinetics_core_state: EOC_EQ
+      stagnant_volumes: state
+    end_time_s: 300                        # 장시간 저유량 수치 정체(미해결) 전까지
+    events:
+      - {name: circulator_trip, time_s: 1.0, action: main_circulator.trip}
+      - {name: scram_low_flow, trigger: {output: main_circulator.m_dot, below: 125.0}, delay_s: 0.5,
+         action: core.power.scram}
+    acceptance:
+      fuel_temperature_max_K: 1873.15
+      rpv_temperature_max_K: 698.15        # 425 °C 가압 (D9)
+
+  # -------------------------------------------------------------------
+  natural_circulation:
+    description: 트립·스크램 후 주루프 자연순환 (MLSV 체크밸브 없음, 정지 회전자 저항), 붕괴열 군.
+      장시간(수백 s 이후) 저유량 구간은 스텝이 줄어드는 수치 정체가 있어 300 s까지만 (미해결, docs/transient_models.md)
+    initial_condition: steady_state/system_loop
+    overrides:
+      circulator: {boundary_type: inertia, heat_model: shaft_power}
+      mlsv: open
+      reactor:
+        power_mode: fission_plus_decay
+        fission_source: specified
+        fission_fraction: {type: ramp, start_s: 1.0, end_s: 6.0, from: 1.0, to: 0.0}
+        decay_source: groups
+      stagnant_volumes: state
+    end_time_s: 300
+    events:
+      - {name: circulator_trip, time_s: 1.0, action: main_circulator.trip}
+
+  # -------------------------------------------------------------------
+  valve_cycle:
+    description: SCS 분기 SLSV 열기 → SCS 유량 기동 → 유량 감소 → SLSV 닫기 (주루프 유량 지정)
+    initial_condition: steady_state/system_loop
+    overrides:
+      domain:
+        nodes: [100, 110, 120, 130, 140, 150, 200, 210, 220, 230, 240, 300, 310, 320, 330, 340, 350, 400, 410, 420]
+        closed_junctions: []
+      scs:
+        helium_flow_kg_s: {type: table, t_s: [0, 20, 40, 160, 180], values: [0, 0, 5.0, 5.0, 0.0]}
+        water_flow_kg_s: 29.2
+      stagnant_volumes: state
+    end_time_s: 260
+    events:
+      - {name: slsv_open, time_s: 5.0, action: slsv.open}
+      - {name: slsv_close, time_s: 190.0, action: slsv.close}
+
+  # -------------------------------------------------------------------
+  scs_start:
+    description: S1b형 — 주순환기 트립·코스트다운, MLSV 닫힘, 스크램, 60 s에 SLSV 열고 SCS 기동 (60 s 유량 램프).
+      원 S1b는 트립 후 5–7.5 min 기동이나 장시간 저유량 수치 정체(미해결) 때문에 기동 시각을 앞당긴 코드 검증 사례
+    initial_condition: steady_state/system_loop
+    overrides:
+      domain:
+        nodes: [100, 110, 120, 130, 140, 150, 200, 210, 220, 230, 240, 300, 310, 320, 330, 340, 350, 400, 410, 420]
+        closed_junctions: []
+      circulator: {boundary_type: inertia, heat_model: shaft_power}
+      mlsv: check_valve
+      reactor:
+        power_mode: fission_plus_decay
+        fission_source: point_kinetics
+        decay_source: groups
+        kinetics_core_state: EOC_EQ
+      scs:
+        helium_flow_kg_s: {type: ramp, start_s: 70.0, end_s: 130.0, from: 0.0, to: 10.2}
+        water_flow_kg_s: 29.2
+        water_inlet_temperature_K: 316.15
+      stagnant_volumes: state
+    end_time_s: 300
+    events:
+      - {name: circulator_trip, time_s: 1.0, action: main_circulator.trip}
+      - {name: scram, time_s: 2.0, action: core.power.scram}
+      - {name: slsv_open, time_s: 60.0, action: slsv.open}
+
+  # -------------------------------------------------------------------
+  break_depressurization:
+    description: 하부 플레넘 파단 81.7 cm² (PSID 최대 파단 면적) — 임계 방출, 트립·스크램.
+      약 320 s 이후 저유량·저압 구간에서 스텝이 줄어드는 수치 정체가 있어 300 s까지 (미해결)
+    initial_condition: steady_state/system_loop
+    overrides:
+      circulator: {boundary_type: inertia, heat_model: shaft_power}
+      mlsv: check_valve
+      reactor:
+        power_mode: fission_plus_decay
+        fission_source: point_kinetics
+        decay_source: groups
+        kinetics_core_state: EOC_EQ
+      break:
+        node: 230
+        z_m: 1.2
+        area_m2: {type: ramp, start_s: 1.0, end_s: 1.1, from: 0.0, to: 0.00817}   # [원문] 81.7 cm² (PSID Vol.2)
+        discharge_coefficient: 0.6                                             # test_only (자료 없음)
+        back_pressure_Pa: 101325.0                                             # [가정] 원자로 건물 대기압
+      stagnant_volumes: state
+    end_time_s: 300
+    events:
+      - {name: circulator_trip, time_s: 1.0, action: main_circulator.trip}
+      - {name: scram, time_s: 2.0, action: core.power.scram}
+
+  # -------------------------------------------------------------------
+  water_ingress:
+    description: SG 입구 플레넘(300)으로 증기 유입 2 kg/s × 60 s (주입 이력 test_only) — 전역 균일 조성 혼합 물성,
+      성분 보존, 흑연–증기 반응 질량·에너지 항 (반응 계수 test_only)
+    initial_condition: steady_state/system_loop
+    overrides:
+      stagnant_volumes: state
+      reactor:
+        power_mode: fission_plus_decay
+        fission_source: point_kinetics
+        decay_source: groups
+        kinetics_core_state: BOC_IC
+      water_ingress:
+        node: 300
+        z_m: 2.0
+        mass_flow_kg_s: {type: table, t_s: [0.0, 5.0, 15.0, 65.0, 75.0], values: [0.0, 0.0, 2.0, 2.0, 0.0]}   # test_only
+        temperature_K: 814.15                    # [원문] 주증기 온도 541 °C (R19 Table 5.1-1)
+        composition: {H2O: 1.0}
+        reaction:                                # test_only 합성 계수 (반응 항 경로 확인용, 물리값 아님)
+          k0_mol_m2_s_Pa_n: 1.0e-6
+          activation_energy_J_mol: 1.5e+5
+          pressure_order: 0.5
+          effective_area_m2: 1.0e+4
+          source: test_only
+    end_time_s: 300
+    events: []
+    transient_solution: {max_step_s: 1.0, rtol: 1.0e-5, atol: 1.0e-5}
+      # 국부 질량식의 연쇄법칙형 ρ_w ẇ 항은 ρ ∝ 1/R_mix 곡률 때문에 Δw² 오차가 쌓인다 → 주입 중 스텝 제한 (질량 수지 1e-4)
+
+  # -------------------------------------------------------------------
+  feature_matrix:
+    description: 선택 모델 묶음 표준 경로 확인 — SG-R, RCCS-1, HS-09·HS-10 모델, 다절점 RPV, 우회 calibrated_parallel,
+      정체 공간 상태, 재고량 폐합, 온도·조사량 물성 (무외란 20 s)
+    initial_condition: steady_state/system_loop
+    overrides:
+      sg_heat_sink: {model_level: SG-R}
+      rccs: {model_level: RCCS-1}
+      heat_structure_treatment:
+        HS-09: {treatment: model}
+        HS-10: {treatment: model}
+      rpv_model: multi_radial
+      rpv_radial_nodes: 4
+      bypass_model: calibrated_parallel
+      stagnant_volumes: state
+      pressure_closure: {type: inventory, inventory_kg: 2585.0}
+      solid_properties_mode: temperature_fluence
+      fluence_n_m2: {graphite_H451: 1.0e+25, graphite_2020: 1.0e+22}   # test_only 대표 조사량
+    end_time_s: 20
+    events: []
+
+solution:
+  method: transient
+  jacobian: sparse_finite_difference
+  newton: {max_iter: 40, rtol: 1.0e-9, atol: 1.0e-10}
+  acceptance:
+    scaled_residual_max: 1.0e-6
+  transient:
+    dt_initial_s: 0.01
+    rtol: 1.0e-4
+    atol: 1.0e-4
+    max_step_s: 20.0
+    max_order: 5
+    output_every: 1
