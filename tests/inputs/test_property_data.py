@@ -1,4 +1,4 @@
-"""data/properties 입력 검증 (Role 1).
+"""data/properties 입력 검증.
 
 r1_benchmark_properties.yaml의 R1 물성식이 숫자로 읽히는지, graphite.csv·helium.csv의
 표 값이 그 식과 일치하는지, 물리적으로 그럴듯한 경향(비열 증가, 조사량에 따른 열전도도

@@ -1,6 +1,6 @@
-"""Role 2 헬륨 물성 provider (physics/properties.py) 단독 시험.
+"""헬륨 물성 provider (physics/properties.py) 단독 시험.
 
-R1 Table AIV.13 식, Role 1 물성표(data/properties/helium.csv)와 정격 분포(config/operation.yaml)와의
+R1 Table AIV.13 식, 물성표(data/properties/helium.csv)와 정격 분포(config/operation.yaml)와의
 일치, 왕복·도함수·broadcasting·정의역 처리를 확인한다. 실제 HTGR 열수력 정확도 시험은 아니다.
 """
 import csv
@@ -47,7 +47,7 @@ def test_constants_come_from_r1_file_and_are_consistent(he, r1_yaml):
     assert math.isclose(float(he.cp(6.39e6, 900.0) - he.cv(6.39e6, 900.0)), he.R, rel_tol=1e-12)
 
 
-def test_matches_role1_helium_table(he):
+def test_matches_reference_helium_table(he):
     with (ROOT / "data/properties/helium.csv").open(encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     assert len(rows) >= 50

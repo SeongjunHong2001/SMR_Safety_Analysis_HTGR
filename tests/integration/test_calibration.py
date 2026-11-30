@@ -1,4 +1,4 @@
-"""Role 5 압력손실 K 보정 시험: 연결부 K_form → 면 적용 규칙, 보정 구간, 보정 파일 규칙, PSID 설계손실 도달.
+"""압력손실 K 보정 시험: 연결부 K_form → 면 적용 규칙, 보정 구간, 보정 파일 규칙, PSID 설계손실 도달.
 
 보정 자체는 S0 system_loop 정상해 3번(약 20 s). 저장된 config/calibration/s0_pressure_loss_K.yaml이 현재 입력으로
 다시 보정한 값과 같은지도 본다 — 입력이 바뀌면 이 시험이 실패하고 파일을 다시 만들어야 한다 (python main.py --calibrate).
@@ -162,7 +162,19 @@ def test_fingerprint_rejects_changed_properties_and_assumptions(tmp_path):
     geo = copy.deepcopy(base.geometry)
     geo["junctions"]["J05"]["K_form"] = 99.0
     cond = dict(base.condition, comparison={}, description="x")
-    assert input_fingerprint(geo, base.operation, cond)["sha256"] == fp["sha256"]
+    assert input_fingerprint(geo, base.operation, cond, calibrated_junctions=("J05",))["sha256"] == fp["sha256"]
+    # An independent, unfitted loss is still part of the calibration inputs.
+    assert input_fingerprint(geo, base.operation, cond)["sha256"] != fp["sha256"]
+
+
+def test_changed_unfitted_junction_loss_invalidates_calibration(tmp_path):
+    cfg = _copy_config(tmp_path)
+    path = cfg / "geometry.yaml"
+    geo = yaml.safe_load(path.read_text(encoding="utf-8"))
+    geo["junctions"]["J04"]["K_form"] = 2.0
+    path.write_text(yaml.safe_dump(geo, allow_unicode=True), encoding="utf-8")
+    with pytest.raises(CalibrationInputMismatch, match="geometry"):
+        load_inputs("steady_state", "system_loop", config_dir=cfg, assumptions=[ROOT / CAL_FILE])
 
 
 def test_calibration_file_may_only_carry_junction_k(tmp_path):

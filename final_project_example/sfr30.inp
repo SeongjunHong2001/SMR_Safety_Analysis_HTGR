@@ -1,0 +1,18 @@
+* THINK-SFR30 입문판 입력 덱 — 흐름 순서대로 체적을 적는다
+* 단위 SI, 온도 °C, 고도 z 는 노심 바닥 기준 (m)
+volume   LP    V=4.0   A=1.5   z=-0.75  T=355
+pipe     CORE  n=5  A=0.0554  L=2.5  z0=0.0  dz=2.5  T=355:510
+volume   HP    V=9.0   A=1.8   z=5.0    T=510
+pipe     PX    n=6  A=1.0  L=3.0  z0=7.5  dz=-3.0  T=510:355
+volume   CP    V=30.0  A=4.0   z=3.0    T=355
+* 접합부: 칸에서 나가는 쪽의 형상손실 K
+junction JIN   from=LP    to=CORE  K=12.0
+junction JOUT  from=CORE  to=HP    K=1.0
+junction JPX   from=HP    to=PX    K=0.5
+junction JCP   from=PX    to=CP    K=0.5
+pump     PMP   from=CP    to=LP    K=0.0  dp0=1.0e5  tau=10  m=152
+* 열 주고받기: 연료봉, 열교환기, 용기 벽
+fuel     FUEL  vol=CORE  rods=1200  height=2.5  rf=3.9e-3  rc=5.0e-3  h=9.0e4
+sink     IHX   vol=PX    ua=4.0e5  tout=330
+wall     RV    vol=CP    ua=461.5  tout=30
+kinetics CORE  q0=30.0e6  af=-0.6  ac=-0.3  ag=-0.5  inlet=LP

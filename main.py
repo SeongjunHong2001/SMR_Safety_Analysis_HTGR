@@ -1,7 +1,8 @@
 """실행 진입점.
 
-기본(인자 없음 또는 --demo)은 실제 원자로가 아닌 3변수 Demo DAE를 계산한다 (output/results/demo_dae.csv).
---scenario steady_state 는 config에서 실제 Role 1–4 모델로 S0 정상상태를 조립·풀이한다 (system/simulation.py).
+기본(인자 없음 또는 --menu)은 HAMSTER 터미널 메뉴를 연다.
+--demo는 실제 원자로가 아닌 3변수 Demo DAE를 계산한다 (output/results/demo_dae.csv).
+--scenario steady_state 는 config에서 실제 장치 모델로 S0 정상상태를 조립·풀이한다 (system/simulation.py).
 미정 입력이 있으면 파일·키·시나리오를 적고 종료 코드 2로 실패한다.
 """
 import argparse
@@ -12,9 +13,11 @@ import yaml
 from examples.demo_system import make_demo_system
 from solvers import DASSL
 from solvers.newton import NewtonOptions
+from system.progress import IntegrationProgress, load_progress_options
 
 
 def run_demo(config_path='config/solver.yaml', write_output=True):
+    progress_options = load_progress_options()
     root = Path(__file__).resolve().parent
     config_path = Path(config_path)
     if not config_path.is_absolute():
@@ -36,7 +39,9 @@ def run_demo(config_path='config/solver.yaml', write_output=True):
                           t_span=(config['t_start'], config['t_end']),
                           y0=system.registry.initial_state(),
                           differential_mask=system.registry.differential_mask(),
-                          preflight=system.validate_for_solve)
+                          preflight=system.validate_for_solve,
+                          progress=IntegrationProgress(lambda message: print(message, flush=True),
+                                                       progress_options, label='demo'))
     if write_output:
         out = root / 'output' / 'results'
         out.mkdir(parents=True,exist_ok=True)
@@ -54,42 +59,59 @@ def run_demo(config_path='config/solver.yaml', write_output=True):
     return result
 
 def run_scenario_cli(args):
-    """--scenario 실행. 성공 0, 미정 입력·미구현 2."""
+    """--scenario: success 0, invalid/unsupported input 2, numerical/verdict failure 3."""
     from models._inputs import ModelInputMissing
-    from system.simulation import run_scenario
+    from solvers import IntegrationFailure
+    from solvers.newton import NewtonFailure
+    from system.simulation import SimulationFailure, run_scenario
     try:
         report = run_scenario(args.scenario, args.condition, assumptions=args.assumptions or (),
                               config_dir=args.config_dir, hold=not args.no_hold, output_dir=args.output_dir)
-    except (ModelInputMissing, NotImplementedError, FileNotFoundError, KeyError, ValueError) as exc:
+    except (ModelInputMissing, NotImplementedError, FileNotFoundError, KeyError, ValueError, yaml.YAMLError) as exc:
         print(f"[{args.scenario}] not run — missing input or implementation:", file=sys.stderr)
         print(exc, file=sys.stderr)
         return 2
-    print("  summary (SI):")
+    except (SimulationFailure, NewtonFailure, IntegrationFailure, FloatingPointError) as exc:
+        print(f"[{args.scenario}] numerical solve failed: {exc}", file=sys.stderr)
+        return 3
+    print("  final summary (SI):" if report.event_transient else "  summary (SI):")
     for key, value in report.summary.items():
         print(f"    {key}: {value:.6g}" if isinstance(value, float) else f"    {key}: {value}")
     for key, row in report.checks.get("acceptance", {}).items():
         print(f"  acceptance {key}: {row['computed']:.6g} <= {row['limit']:.6g} -> {'PASS' if row['pass'] else 'FAIL'}")
+    for key, row in report.checks.get("numerical_acceptance", {}).items():
+        if row["pass"] is None:
+            print(f"  numerical {key}: SKIPPED")
+        else:
+            print(f"  numerical {key}: {row['computed']:.3g} <= {row['limit']:.3g} -> "
+                  f"{'PASS' if row['pass'] else 'FAIL'}")
     meta = report.steady.built.describe()
     if meta["assumptions"] or meta["calibration"]:
         print(f"  [가정] {len(meta['assumptions'])} provisional input(s), {len(meta['calibration'])} calibrated K value(s) "
               "used — see *_meta.json")
-    return 0
+    return 0 if report.checks["passed"] else 3
 
 
 def run_calibration_cli(args):
-    """--calibrate: S0 system_loop 정상해에서 연결부 K 보정 후 파일로 쓴다. 성공 0, 실패 2."""
+    """--calibrate: success 0, invalid input 2, numerical/calibration failure 3."""
     from models._inputs import ModelInputMissing
+    from solvers import IntegrationFailure
+    from solvers.newton import NewtonFailure
     from system.builder import load_inputs
     from system.calibration import CalibrationError, calibrate_pressure_losses, write_calibration
+    from system.simulation import SimulationFailure
     try:
         inputs = load_inputs(args.scenario or 'steady_state', args.condition or 'system_loop',
                              config_dir=args.config_dir, assumptions=args.assumptions or ())
         print(f"[K calibration] {inputs.scenario_name}/{inputs.condition_name}")
         cal = calibrate_pressure_losses(inputs)
-    except (ModelInputMissing, NotImplementedError, FileNotFoundError, KeyError, ValueError, CalibrationError) as exc:
+    except (ModelInputMissing, NotImplementedError, FileNotFoundError, KeyError, ValueError, yaml.YAMLError) as exc:
         print("[K calibration] failed:", file=sys.stderr)
         print(exc, file=sys.stderr)
         return 2
+    except (CalibrationError, SimulationFailure, NewtonFailure, IntegrationFailure, FloatingPointError) as exc:
+        print(f"[K calibration] numerical solve failed: {exc}", file=sys.stderr)
+        return 3
     print(f"  {'segment':26s} {'target Pa':>10s} {'irrev. Pa':>10s}  K_form increment")
     for seg in cal.segments:
         ks = ', '.join(f"{j}={cal.K[j]:+.4g}" for j in seg.k_junctions)
@@ -101,15 +123,17 @@ def run_calibration_cli(args):
     return 0
 
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='HTGR primary-system code (Role 5 runner)')
-    parser.add_argument('--demo', action='store_true', help='Run dummy heater/cooler DAE (default)')
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='HTGR primary-system simulation')
+    parser.add_argument('--demo', action='store_true', help='Run dummy heater/cooler DAE')
+    parser.add_argument('--menu', action='store_true', help='Open HAMSTER terminal menu (default)')
+    parser.add_argument('--no-banner', action='store_true', help='Hide HAMSTER startup banner')
     parser.add_argument('--solver-config', default='config/solver.yaml', help='demo solver settings')
     parser.add_argument('--scenario', help='scenario file name under <config-dir>/scenarios (e.g. steady_state)')
     parser.add_argument('--condition', help='conditions.<name> (default: scenario default_condition)')
     parser.add_argument('--config-dir', default=None, help='directory with geometry.yaml, operation.yaml, scenarios/')
     parser.add_argument('--assumptions', action='append',
-                        help='[가정] file filling null inputs (repeatable); see config/assumptions/README.md')
+                        help='[가정] file filling null inputs (repeatable); see docs/config_schema.md')
     parser.add_argument('--calibration', action='append',
                         help='calibration file (e.g. config/calibration/s0_pressure_loss_K.yaml), repeatable')
     parser.add_argument('--calibrate', action='store_true',
@@ -117,12 +141,31 @@ if __name__ == '__main__':
     parser.add_argument('--calibration-out', default='config/calibration/s0_pressure_loss_K.yaml')
     parser.add_argument('--output-dir', default=None, help='default output/results')
     parser.add_argument('--no-hold', action='store_true', help='skip the hold (no-disturbance) DASSL check')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.menu and (args.demo or args.scenario or args.calibrate):
+        parser.error('--menu cannot be combined with --demo, --scenario or --calibrate')
     if args.scenario and args.demo:
         parser.error('--demo and --scenario are exclusive')
+    if args.calibrate and (args.demo or args.calibration):
+        parser.error('--calibrate cannot be combined with --demo or --calibration')
+    if not (args.scenario or args.calibrate) and any((args.condition, args.config_dir, args.assumptions,
+                                                    args.calibration, args.output_dir, args.no_hold)):
+        parser.error('scenario options require --scenario (or --calibrate)')
     args.assumptions = (args.assumptions or []) + (args.calibration or [])
     if args.calibrate:
-        sys.exit(run_calibration_cli(args))
+        return run_calibration_cli(args)
     if args.scenario:
-        sys.exit(run_scenario_cli(args))
-    run_demo(args.solver_config)
+        return run_scenario_cli(args)
+    if args.demo or (not args.menu and args.solver_config != 'config/solver.yaml'):
+        try:
+            run_demo(args.solver_config)
+        except (OSError, ValueError) as exc:
+            print(f'Demo settings error: {exc}', file=sys.stderr)
+            return 2
+        return 0
+    from hamster.terminal import main as terminal_main
+    return terminal_main(banner=not args.no_banner)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

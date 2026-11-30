@@ -1,4 +1,4 @@
-"""1차원 평판 전도 열전달률 (Role 3).
+"""1차원 평판 전도 열전달률.
 
 Q_ab = k A (T_a − T_b) / L   [W], a → b 방향이 양수.
 k [W/(m·K)], A [m²], L [m], T [K]. 입력은 NumPy broadcasting.

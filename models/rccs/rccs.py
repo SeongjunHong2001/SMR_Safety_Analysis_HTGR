@@ -1,4 +1,4 @@
-"""RCCS (Role 4).
+"""RCCS.
 
 ``RCCS``        RCCS-1 공기 순환 모델 자리. 공기 경로 입력(패널·굴뚝, chimney_height_m 상충)이 없어 미구현.
 ``RCCS0Sink``   RCCS-0 고정 온도 heat sink (독립 상태 없음). RPV 외면 → 원자로 공동 → RCCS 경계(r 4.633 m)로
@@ -25,10 +25,10 @@ class RCCS(Component):
         self.air_properties = air_properties
 
     def register(self, registry):
-        raise NotImplementedError("RCCS requires models/rccs/rccs.py Role 4 implementation and air-path inputs")
+        raise NotImplementedError("RCCS requires models/rccs/rccs.py air-loop implementation and air-path inputs")
 
     def residual(self, t, y, ydot, context):
-        raise NotImplementedError("RCCS air-loop residual requires Role 4 implementation")
+        raise NotImplementedError("RCCS air-loop residual is not implemented")
 
 
 class RCCS0Sink:

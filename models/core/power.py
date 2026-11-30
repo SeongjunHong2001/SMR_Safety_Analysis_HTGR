@@ -1,4 +1,4 @@
-"""Role 3 노심 출력 provider.
+"""노심 출력 provider.
 
 ``CorePower``(상태 없는 provider)와 ``StatefulCorePower``(점동특성 상태 소유) 규칙, 그리고 지정 총출력 구현
 ``SpecifiedCorePower``를 둔다.
@@ -50,10 +50,13 @@ class SpecifiedCorePower:
             raise ModelInputMissing("config/operation.yaml: missing reactor.power_distribution")
         axial = np.asarray(distribution["axial_fraction"], dtype=float)
         channel = dict(distribution["channel_fraction"])
-        if axial.shape != (solid.n,) or np.any(axial < 0) or not np.isclose(axial.sum(), 1.0, atol=1e-9):
+        if (axial.shape != (solid.n,) or not np.all(np.isfinite(axial)) or np.any(axial < 0)
+                or not np.isclose(axial.sum(), 1.0, atol=1e-9, rtol=0)):
             raise ValueError("power_distribution.axial_fraction must be nonnegative, sum to 1 and match the axial grid")
-        if not np.isclose(sum(channel.values()), 1.0, atol=1e-6):
-            raise ValueError("power_distribution.channel_fraction must sum to 1")
+        fractions = np.asarray(list(channel.values()), dtype=float)
+        if (not np.all(np.isfinite(fractions)) or np.any(fractions < 0)
+                or not np.isclose(fractions.sum(), 1.0, atol=1e-6, rtol=0)):
+            raise ValueError("power_distribution.channel_fraction must be finite, nonnegative and sum to 1")
         heated = {col.label for col in solid.columns}
         for label, frac in channel.items():
             if frac > 0 and label not in heated:

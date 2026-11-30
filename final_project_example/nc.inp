@@ -1,0 +1,13 @@
+* 자연순환 시험 루프(11장 B2): 가열부 → 상승관 → 냉각부 → 하강관 → 가열부
+* 단면적 모두 0.01 m², 모퉁이 접합부 네 개의 K 10, 펌프 없음(수두 0)
+pipe     HT   n=4  A=0.01  L=1.0  z0=0.0  dz=1.0   T=400
+pipe     RS   n=4  A=0.01  L=4.0  z0=1.0  dz=4.0   T=400
+pipe     CL   n=4  A=0.01  L=1.0  z0=5.0  dz=-1.0  T=400
+pipe     DC   n=4  A=0.01  L=4.0  z0=4.0  dz=-4.0  T=400
+junction J1   from=HT  to=RS  K=10.0
+junction J2   from=RS  to=CL  K=10.0
+junction J3   from=CL  to=DC  K=10.0
+pump     J4   from=DC  to=HT  K=10.0  dp0=0.0  tau=1  m=0.5
+fuel     HTR  vol=HT   rods=100  height=1.0  rf=3.9e-3  rc=5.0e-3  h=1.0e4
+sink     CLR  vol=CL   ua=4000  tout=300
+kinetics KIN  q0=1.0e5  af=0  ac=0  ag=0  inlet=HT

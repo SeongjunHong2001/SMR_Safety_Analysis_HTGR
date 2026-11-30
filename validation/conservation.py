@@ -1,4 +1,4 @@
-"""전역 보존 진단 (Role 5).
+"""전역 보존 진단.
 
 ``balance_residual``은 단순 산술 유틸리티다. 아래 함수들은 builder가 만든 실제 계통(BuiltSystem)에서
 전역 질량·에너지를 진단한다. 진단값이며 과도 residual 식에 들어가지 않는다 (국부 질량·에너지식이 해를 정한다).
@@ -149,31 +149,44 @@ def steady_energy_balance(built, t, y) -> dict:
 # ---------------------------------------------------------------------------------------------
 # 과도 이력 수지
 # ---------------------------------------------------------------------------------------------
-def _trapezoid(values, t):
+def _trapezoid(values, t, left_limits=None):
     values, t = np.asarray(values, dtype=float), np.asarray(t, dtype=float)
-    return np.concatenate([[0.0], np.cumsum(0.5 * (values[1:] + values[:-1]) * np.diff(t))])
+    end_values = values[1:].copy()
+    for i, ti in enumerate(t[1:]):
+        if left_limits and ti in left_limits:
+            end_values[i] = left_limits[ti]
+    return np.concatenate([[0.0], np.cumsum(0.5 * (end_values + values[:-1]) * np.diff(t))])
 
 
-def transient_balance(built, t, ys) -> dict:
+def transient_balance(built, t, ys, *, left_limits=None) -> dict:
     """적분 이력의 전역 질량·에너지 수지.
 
     질량   M(t) − M(0) − ∫ Σ ṁ_bc dt
     에너지 [U_he + U_solid](t) − (0) − ∫ (P + Q_circ − Q_SG − Q_RCCS + Σ ṁ h) dt   (사다리꼴 적분)
-    오차는 시간 적분·사다리꼴 근사·매끄러운 upwind 근사의 합이다. 노심 출력 × 시간 구간으로 정규화한다.
+    오차는 시간 적분·사다리꼴 근사·매끄러운 upwind 근사의 합이다. 최대 경계 열전달률(최소 1 W) × 시간으로 정규화한다.
     출력 이력의 꺾임(램프 끝)을 걸친 스텝에서는 사다리꼴 오차가 커졌다가 다음 스텝에서 상쇄되므로 끝값도 함께 본다.
     """
     t = np.asarray(t, dtype=float)
     M = np.array([helium_mass(built, ti, yi) for ti, yi in zip(t, ys)])
     m_bc = np.array([boundary_mass_flux(built, ti, yi) for ti, yi in zip(t, ys)])
     E = np.array([helium_energy(built, ti, yi) + solid_energy(built, ti, yi) for ti, yi in zip(t, ys)])
-    net = np.array([boundary_rates(built, ti, yi)["net_W"] for ti, yi in zip(t, ys)])
-    P = np.array([boundary_rates(built, ti, yi)["core_power_W"] for ti, yi in zip(t, ys)])
-    mass_err = M - M[0] - _trapezoid(m_bc, t)
-    energy_err = E - E[0] - _trapezoid(net, t)
+    rates = [boundary_rates(built, ti, yi) for ti, yi in zip(t, ys)]
+    net = np.array([r["net_W"] for r in rates])
+    # Jump rows hold the right-side state. Use the left-side endpoint for
+    # the preceding interval rather than smearing the jump backward in time.
+    left_net, left_mass = {}, {}
+    for ti, yi in (left_limits or {}).items():
+        before = np.nextafter(float(ti), -np.inf)
+        left_net[ti] = boundary_rates(built, before, yi)['net_W']
+        left_mass[ti] = boundary_mass_flux(built, before, yi)
+    mass_err = M - M[0] - _trapezoid(m_bc, t, left_mass)
+    energy_err = E - E[0] - _trapezoid(net, t, left_net)
     span = max(float(t[-1] - t[0]), 1e-30)
-    e_ref = float(np.max(np.abs(P))) * span
+    # A zero-power cooling run still has an energy scale. Use the largest
+    # boundary power (at least 1 W), not only the core source which may be zero.
+    e_ref = max(1.0, *(abs(v) for r in rates for k, v in r.items() if k != "net_W")) * span
     return {"M_he_kg": M, "U_total_J": E,
             "mass_error_rel_max": float(np.max(np.abs(mass_err)) / M[0]),
             "energy_error_rel_max": float(np.max(np.abs(energy_err)) / e_ref),
             "energy_error_rel_end": float(abs(energy_err[-1]) / e_ref),
-            "mass_error_kg": mass_err, "energy_error_J": energy_err}
+            "mass_error_kg": mass_err, "energy_error_J": energy_err, "energy_reference_J": e_ref}

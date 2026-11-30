@@ -27,7 +27,7 @@ class NewtonResult:
 
 def newton_solve(fun, x0, *, options=None, residual_scale=None,
                  jacobian=None, correction_scale=None, fd_scales=1.0,
-                 jacobian_sparsity=None) -> NewtonResult:
+                 jacobian_sparsity=None, progress=None) -> NewtonResult:
     """residual 벡터의 크기와 미지수 수가 같은 비선형 연립방정식 fun(x) = 0을 푼다."""
     options = options or NewtonOptions()
     x = np.asarray(x0, dtype=float).copy()
@@ -50,6 +50,8 @@ def newton_solve(fun, x0, *, options=None, residual_scale=None,
     if not np.isfinite(err):
         raise NewtonFailure("Newton initial residual is non-finite")
     target = options.atol + options.rtol * max(1.0, err)
+    if progress is not None:
+        progress({'iteration': 0, 'residual_norm': err, 'target': target, 'damping': None})
     for k in range(options.max_iter + 1):
         if err == 0 or (correction_scale is None and err <= target):
             return NewtonResult(x=x, iterations=k, residual_norm=err)
@@ -90,6 +92,9 @@ def newton_solve(fun, x0, *, options=None, residual_scale=None,
                 trial_error = np.inf
             if np.isfinite(trial_error) and trial_error < err:
                 x, r, err = candidate, r_try, trial_error
+                if progress is not None:
+                    progress({'iteration': k + 1, 'residual_norm': err,
+                              'target': target, 'damping': damping})
                 if small_correction and damping == 1.0 and err <= target:
                     return NewtonResult(x=x, iterations=k + 1, residual_norm=err)
                 break

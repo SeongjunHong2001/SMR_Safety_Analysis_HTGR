@@ -1,4 +1,4 @@
-"""Role 3 공통 열전달 커널과 헬륨 대류 상관식 단독 시험.
+"""공통 열전달 커널과 헬륨 대류 상관식 단독 시험.
 
 physics/heat_transfer/{conduction,convection,radiation,correlations}.py의 식·부호·shape·정의역,
 팀 보고서 [2] 파트 C의 검산값 재현, 천이·냉각·역류에서의 연속성을 확인한다.

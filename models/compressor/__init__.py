@@ -1,4 +1,4 @@
-"""Public compressor representative; performance and coastdown are Role 2."""
+"""Compressor public API."""
 from .compressor import Compressor
 
 __all__ = ["Compressor"]

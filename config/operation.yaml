@@ -1,8 +1,8 @@
 # =====================================================================
-# MHTGR-350 운전점·초기조건 입력 (Role 1)
+# MHTGR-350 운전점·초기조건 입력
 # =====================================================================
 # 출처: 「SMR 안전해석 · HTGR 시스템 코드 개발 초기 조사 [1] 기준 설계와
-#   계통 구성 조사 보고서」 판 1.0, 담당 1, 2026-11-26 (이하 '보고서').
+#   계통 구성 조사 보고서」 판 1.0, 2026-11-26 (이하 '보고서').
 #   §2.3 정격 운전조건, §3 데이터표, §4.4 정격 압력·온도 분포, §7.1 검산.
 #
 # 구성
@@ -20,7 +20,7 @@
 #   - 유량 부호: 정격 유동 방향 = + (geometry.yaml meta.array_order와 같음).
 #   - null은 미정이며 0이 아니다.
 #   - 상태 표시: [원문] 원문 확인, [계산] 원문 기반 계산값, [제안] 보고서의
-#     담당 1 제안(팀 합의 대기), [가정] 가정, [미확보] 자료 없음.
+#     검토 전 제안, [가정] 가정, [미확보] 자료 없음.
 #
 # 압력 기준 — [제안] 2026-11-26 (보고서 D2): 압력 분포는 PSID 절대압 기준이다
 #   (순환기 토출 6.38 MPa(a) = 925 psia). 노심 단독 벤치마크 비교 조건(S0 core_benchmark)만
@@ -41,7 +41,7 @@ meta:
 # ---------------------------------------------------------------------
 reactor:
   initial_thermal_power_W: 350000000     # [원문] 350 MWt (R1 Table I.1, R19). 핵분열+붕괴열, 연료에 국부 침적
-  power_mode: specified_total            # [제안] mode_core_power. S0–S3는 지정 출력 이력, S4부터 점동특성 (담당 3)
+  power_mode: specified_total            # [제안] mode_core_power. S0–S3는 지정 출력 이력, S4부터 점동특성
   average_power_density_W_m3: 5930000    # [원문] 5.93 MW/m³ (R1 Table I.2)
   # 출력분포 [가정] 균일 (사용자 결정 2026-11-26). R1 Ex. 2 블록별 출력 파일(참가자 한정)을 대신한다.
   #   노심 부피당 출력이 같다: 축방향은 연료 10층(높이 같음)에 0.1씩, 반경방향은 연료 기둥 66개에 같게.
@@ -59,7 +59,7 @@ reactor:
 
 primary:
   initial_pressure_Pa: 6337300           # [계산] 6.3373 MPa(a). 하부(출구) 플레넘 절대압, 보고서 §4.4
-  initial_pressure_location: lower_plenum   # 노드 230. p_sys를 등록하는 노드 (interface_spec §5)
+  initial_pressure_location: lower_plenum   # 노드 230. p_sys를 등록하는 노드 (docs/model.md)
   initial_temperature_K: 532.15          # [원문] 노심 입구 259.0 °C (R1 Table I.8, 벤치마크 고정 경계조건)
   initial_temperature_location: upper_plenum  # 노드 150. 노드별 값은 initial_distribution
   initial_mass_flow_kg_s: 157.1          # [원문] R1 Table I.1/I.8 (보고서 D3). 정격 유동 방향 +
@@ -81,10 +81,10 @@ compressor:
 #   pressure_loss_calibration)을 차례로 뺀 값이다. 계산된 SG 입구 6.317 MPa와
 #   순환기 입구 6.289 MPa가 PSID 원문값(6.32, 6.29 MPa)과 같다.
 #   rho_kg_m3는 R1 이상기체 R = 2077.46 J/(kg·K)로 계산한 참고값이다 (보고서 표는 2077.3으로 계산,
-#   지점 1·3·13이 셋째 자리에서 1 작아짐. EOS provider는 담당 2).
+#   지점 1·3·13이 셋째 자리에서 1 작아짐. EOS provider는 physics/properties.py).
 #   이 분포에는 정수압 ρgΔz가 들어 있지 않다. M08 고도(geometry.yaml)를 넣으면
 #   구간별로 최대 약 1.2 kPa(340 환형 상승부 20.7 m) 달라지므로, 중력항을 포함한
-#   정상해로 담당 2가 다시 구한다. 루프 전체 합은 개략 −0.4 kPa.
+#   정상해에서 다시 계산한다. 루프 전체 합은 개략 −0.4 kPa.
 #   loss_segment: 바로 앞 지점에서 이 지점까지의 압력손실 구간 이름
 # ---------------------------------------------------------------------
 initial_distribution:
@@ -167,7 +167,7 @@ helium_inventory:
                                          #   UPTPS 위 공간은 상부 플레넘(≈534 K) 위. 정상 압력 p_sys에서 밀도를 계산한다
   conflicting_value_kg: 2900             # [원문] HPS 감압 요건 기준 (R19 Table 5.3-6) — 상충
   # 정상 초기화 제약: 확인된 노드 체적이 He 약 1,123 kg분뿐이라(M10) 재고량 제약은 아직 쓸 수 없다.
-  # interface_spec §5에 따라 기준압 제약 p_sys − p_sys_initial = 0 을 쓰고 재고량은 정상해에서 유도해 2,585 kg과 비교한다.
+  # docs/model.md에 따라 기준압 제약 p_sys − p_sys_initial = 0 을 쓰고 재고량은 정상해에서 유도해 2,585 kg과 비교한다.
   steady_state_constraint: pressure
   constraint_kg: null                    # M_he_loop_initial. 체적 확보 후 결정
 
@@ -183,7 +183,7 @@ reference:
     mass_flow_kg_s: 157.1
     core_outlet_pressure_Pa: 6390000     # Table I.8 '출구 압력'. 절대/게이지 미명시 (M06)
     rccs_boundary_temperature_K: 303.15
-    helium_cp_J_kgK: 5195                # Table AIV.13. 열수지 검산용 (물성 모델은 담당 2)
+    helium_cp_J_kgK: 5195                # Table AIV.13. 열수지 검산용 (physics/properties.py)
     helium_gas_constant_J_kgK: 2077.46   # 8.314 / 0.004002 (R1 Table AIV.13). 전 계통 통일값 (보고서 2077.3)
     example_core_pressure_drop_Pa: 19950 # INL RELAP5-3D 결과 예 (R3 Table IV): 입구 6.39 → 출구 6.36 MPa
 

@@ -1,4 +1,4 @@
-"""Role 4 RPV(Vessel)·RCCS-0·표면–유체 대류 링크 단독 시험."""
+"""RPV(Vessel)·RCCS-0·표면–유체 대류 링크 단독 시험."""
 import math
 from pathlib import Path
 

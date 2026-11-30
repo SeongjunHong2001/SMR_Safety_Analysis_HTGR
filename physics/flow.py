@@ -1,7 +1,7 @@
-"""1D 헬륨 유한체적(FVM) 보존 커널 (Role 2).
+"""1D 헬륨 유한체적(FVM) 보존 커널.
 
 팀 보고서 [2] 「헬륨 유동 및 열전달」 파트 B §3(엇갈림 격자·상류차분·DASSL residual)와 변수표·방정식표의
-저마하수 규칙(docs/interface_spec.md §4)을 구현한다. Registry·Component를 모르는 순수 함수다.
+저마하수 유동식을 계산한다. Registry·Component를 모르는 순수 함수다.
 
 격자와 부호
     셀 i = 0..N−1: cell enthalpy (h_i), 체적 V_i 등 셀량은 shape (N,)

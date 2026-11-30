@@ -1,4 +1,4 @@
-"""RPV 측벽 열용량과 열 경로 (Role 4).
+"""RPV 측벽 열용량과 열 경로.
 
 ``Vessel``  RPV 측벽을 축방향 N셀(반경 방향 1노드)로 둔다. 상태 ``{name}.T`` (N,) differential.
             내·외면 온도는 같은 노드라 포트 ``inner_surface[i]``, ``outer_surface[i]``가 같은 키를 가리킨다
@@ -51,9 +51,10 @@ class Vessel(Component):
             if z_faces is None:
                 raise ValueError("Vessel requires z_faces (축방향 셀 경계 고도) for the modeled side wall")
             self.z_faces = np.asarray(z_faces, dtype=float)
+            if (self.z_faces.ndim != 1 or self.z_faces.size < 2 or not np.all(np.isfinite(self.z_faces))
+                    or not (np.all(np.diff(self.z_faces) > 0) or np.all(np.diff(self.z_faces) < 0))):
+                raise ValueError("Vessel z_faces must be finite and strictly monotone with at least two entries")
             self.dz = np.abs(np.diff(self.z_faces))
-            if self.dz.size < 1 or np.any(self.dz <= 0):
-                raise ValueError("Vessel z_faces must be strictly monotone with at least two entries")
             self.n = self.dz.size
             if initial is None or "T" not in initial:
                 raise ValueError("Vessel requires initial=dict(T=K)")

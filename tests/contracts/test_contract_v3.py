@@ -38,7 +38,7 @@ def test_legacy_public_imports_and_unimplemented_production_fail():
                 Vessel, Boundary, RCCS):
         with pytest.raises(NotImplementedError):
             cls().register(StateRegistry())
-    # Role 3 kernels are implemented: the public functions return finite a→b rates, and
+    # kernels are implemented: the public functions return finite a→b rates, and
     # stay callable on repeated calls (submodule names equal the function names).
     for _ in range(2):
         for function, args in ((heat_transfer.conduction, (400, 300, 1, 1, 1)),

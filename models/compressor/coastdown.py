@@ -1,4 +1,4 @@
-"""Role 2 compressor coastdown provider contract."""
+"""compressor coastdown provider contract."""
 from typing import Protocol
 
 

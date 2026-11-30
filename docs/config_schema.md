@@ -1,117 +1,145 @@
-# 설정 스키마 v3
+# 입력과 시나리오 작성
 
-기본 파일은 입력 **양식**이다. `null`과 빈 목록은 미정이다. 실제 HTGR
-builder는 필수값이 빠진 채 실행하면 파일 경로와 키를 포함한 오류를 내야
-한다. 현재 `main.py --demo`는 오직 `config/solver.yaml`을 읽는다.
+시나리오는 **초기 운전조건**, **시간에 따른 입력 변화**, **계산 종료 시각**을 함께 정의한다.
+초기값은 `conditions`, 이후의 변화는 `inputs`, 풀이 방법과 시간 설정은 `solution`에 둔다.
+예를 들어 400초에 출력을 낮출 때도 초기 출력은 정격값으로 남겨야 변경 전 정상상태와 변경 후 응답을 비교할 수 있다.
 
-| 파일/객체 | 키 | 단위·shape | 조건 | 소유자 |
-| --- | --- | --- | --- | --- |
-| `geometry.yaml` Core | `core.axial_cells` | 양의 정수 | 실제 Core 사용 시 필수 | 1/2/3 |
-|  | `core.channel_length_m` | m, 양의 스칼라/채널별 | Core 유동 시 필수 | 1/2 |
-|  | `core.flow_area_m2` | m², 양의 스칼라/face 배열 | Core 유동 시 필수 | 1/2 |
-|  | `core.elevation_profile_m` | m, cell 경계 `N+1` | 중력항 사용 시 필수 | 1/2 |
-| `geometry.yaml` SG | `heat_exchanger.axial_cells` | 양의 정수 | SG-2 사용 시 필수 | 1/4 |
-|  | `heat_exchanger.heat_transfer_area_m2` | m², 양의 셀별 배열 | SG 열교환 시 필수 | 1/4 |
-| `geometry.yaml` Compressor | `compressor.location` | 연결 인스턴스 ID | 실제 계통 연결 시 필수 | 1/2 |
-| `operation.yaml` Reactor | `reactor.initial_thermal_power_W` | W, 비음수 | 지정 총출력 mode에서 필수 | 1/3 |
-| `operation.yaml` Primary | `primary.initial_pressure_Pa` | 절대 Pa, 양수 | 기준 위치 확인 후 필수 | 1/2/5 |
-|  | `primary.initial_temperature_K` | K, 양수 | 실제 헬륨 초기화 시 필수 | 1/2 |
-|  | `primary.initial_mass_flow_kg_s` | kg/s, 부호는 연결 방향 | 정상 운전점 선택 시 필수 | 1/2 |
-| `operation.yaml` Compressor | `compressor.initial_rotation_rate_rad_s` | rad/s, 비음수 | 축속도 상태 선택 시 필수 | 1/2 |
-| `scenarios/steady_state.yaml` | `name`, `conditions` | 문자열, 이름→입력 매핑 | 실제 정상 초기화에서 필수 | 1/5 |
-| `scenarios/loss_of_flow.yaml` | `name`, `events[]` | 문자열, 순서 있는 이벤트 | 실제 LOFC에서 필수 | 1/5 |
-| `events[]` | `t_event`, `target`, `action`, `value` | s, 인스턴스 ID, 제어 종류, SI 값 | 각 이벤트에 필수; 실측 이력 필요 | 1/2/5 |
-| `solver.yaml` | `method`, `t_start`, `t_end`, `dt`, `rtol`, `atol` | DASSL, s,s,s,1,상태 단위 | 데모에는 현재 값 사용; 실제 모델 별도 검증 | 5 |
+## 1. 기준 시나리오 복사
 
-인스턴스 ID는 중복 없이 각 Component를 지정하고 Registry 키의 접두어가
-된다. 배열은 `axial_cells=N`에 따라 cell `(N,)`, face `(N+1,)`로
-검증한다. SG/플레넘/배관의 실제 상세 형상·물성 키는 담당자가 자료를
-확인해 추가하며, 기본값을 문헌 수치처럼 채우지 않는다.
+프로젝트 최상위의 PowerShell에서 다음 명령으로 예제를 복사한다.
 
-모델 선택은 변수표의 기존 `mode_nu`, `include_nc`, `mode_friction`,
-`mode_he_eos`, `mode_sg_he_crossflow`, `mode_sg_level` 및 새
-`mode_core_power`를 사용한다. 이 값은 파라미터/설정이며 DAE 상태가
-아니다. 선택 가능한 mode, 필요한 추가 입력, 적용범위는 provider가
-실제 구현될 때 검증한다. `u_sg_heat_sink`는 SG-0의 외부 신호이며
-자동 기본값이 없다. `m_dot_epsilon`도 `eps_mdot_rel`과 검증된 정격
-유량이 있어야만 결정한다.
+```powershell
+Copy-Item config/scenarios/power_table_linear.yaml config/scenarios/power_drop.yaml
+```
 
-기존 YAML 키 이름은 그대로 유지한다. 변수표 코드명과 YAML 이름의
-대응은 `docs/variable_registry.csv`의 `code_reference` 및 Excel
-`GitHub 이름 대조` 시트를 따른다. 실제 builder가 추가되면 위
-스키마의 조건부 항목을 해당 mode별로 검증하고 fixture 자동 사용을
-막는 시험을 추가한다.
+새 파일은 터미널 목록에 `power_drop.yaml`로 표시된다. YAML의 `name`을 바꿔도 목록의 이름은 파일명을 따른다.
+이 예제는 `system_loop` 조건이며 `conditions.system_loop` 안의 다음 초기값을 유지한다.
 
-## 실제 builder가 읽는 키 (2026-11-27, Role 5 `system/builder.py`)
+| 항목 | 초기값 |
+| --- | --- |
+| `reactor.thermal_power_W` | `350000000` (350 MW) |
+| `circulator.mass_flow_kg_s` | `157.1` (kg/s) |
 
-builder는 실행 전에 조건의 계산 영역에 필요한 키를 모두 검사한다(`check_inputs`).
-`null`이나 누락이 있으면 파일·키·시나리오·조건을 모아 `MissingInputsError`(종료 코드 2)로 멈춘다.
-아래 키는 실제 Role 1–4 모델과 builder가 쓰는 것이다. 값의 근거 표시([원문]·[계산]·[도면해석]·[가정])는 각 YAML 주석에 있다.
+다른 초기조건을 사용하려면 이 값과 아래 시간 표의 첫 값을 함께 맞춰야 한다.
 
-### `geometry.yaml`
+## 2. 출력 변화와 계산 시간 지정
 
-| 키 | 단위·shape | 쓰는 곳 |
+복사한 파일의 **기존 `inputs` 블록 전체를 다음으로 교체**한다. `inputs`를 하나 더 추가하지 않는다.
+
+```yaml
+inputs:
+  core.power:
+    unit: W
+    interpolation: linear
+    data:
+      - [0, 350000000]
+      - [400, 350000000]
+      - [420, 280000000]
+```
+
+각 줄은 `[시간(초), 출력(W)]`이다. 0–400초에는 350 MW를 유지하고 400–420초에 280 MW까지 직선으로 낮춘다.
+따라서 410초의 지정 출력은 315 MW다. 420초 이후에는 마지막 값인 280 MW를 유지한다.
+여기서 정하는 것은 출력 이력이며 온도·압력은 이 입력에 대한 계산 결과다.
+
+복사한 파일의 `solution`에서는 다음 값만 확인한다. 나머지 허용오차와 수치 판정 설정은 유지한다.
+
+| 위치 | 값 | 의미 |
 | --- | --- | --- |
-| `core.elevation_profile_m` | m, face (N+1,) = 18, 유동 방향(위 → 아래) | 노심 유체·고체 공통 격자 |
-| `core.channels.<average\|hot\|bypass>.node_id` | 노드 ID 200/210/220 | builder: 세 노드를 Core 하나로 묶음 |
-| `core.channels.*.flow_area_m2` 또는 `cell_flow_area_m2` | m², 스칼라 또는 cell (N,) | 노심 유체 (셀 배열이 우선) |
-| `core.channels.*.hydraulic_diameter_m` 또는 `cell_hydraulic_diameter_m` | m, 스칼라 또는 (N,) | 마찰·대류, 결합의 젖은 면적 4A/D_h·Δz |
-| `core.channels.*.shape` | `circular` \| `parallel_plates` | 층류 f·Re, Nu |
-| `core.channels.bypass.type_I_fraction` | 영역별 분율, 합 0.11 | 우회 고정 분율, 결합의 우회 면적 배분 |
-| `core.fuel_block`, `core.radial_m`, `core.layout`, `core.block_porosity`, `core.cell_region` | m, 개수 | 노심 고체(단위격자·링), 배럴·riser·RPV 반경 |
-| `flow_network.nodes.<이름>.node_id`, `type` | ID, `pipe`\|`branch`\|`pump`\|`valve` | builder: 장치 종류 |
-| pipe: `flow_area_m2`, `hydraulic_diameter_m`, `length_m`, `cells`, `z_inlet_m`, `z_outlet_m` | m², m, m, 정수, m | Piping (또는 `z_faces_m` 비균일 셀) |
-| branch·valve: `volume_m3`, `z_inlet_m`, `z_outlet_m` (`z_bottom_m`·`z_top_m` 선택) | m³, m | Plenum (valve는 `mlsv: open`일 때 무손실 플레넘) |
-| `junctions.<J>.from`, `to`, `K_form` (선택) | 노드 ID, 무차원 증분 | builder: 연결 조립. K_form은 인접 유로 면의 기본 경계 K에 정·역 대칭으로 더함 |
-| `heat_structures.HS-06.outer` | 노드 ID | builder: 배럴·RPV 열링크를 붙일 riser |
-| `heat_exchanger.axial_cells`, `heat_transfer_area_m2` | 9, m² (9,) | SG-0 |
-| `heat_exchanger.helium_side.{fsh,ees}_node_id`, `elevation_profile_m` | ID, m (10,) | builder·SG He 측 셀 고도 |
-| `heat_exchanger.helium_side.mean_flow_area_m2`, `hydraulic_diameter_m` | m², m | SG He 측 1D 면적(공극률 × 전면)·D_h. `min_free_flow_area_m2`는 SG-2 상관식용 |
-| `rpv.inner_diameter_m`, `outer_diameter_m` | m | RPV 측벽 |
-| `rccs.boundary.radius_m`, `emissivity` | m, 1 | RCCS-0 |
-| `pressure_loss_calibration.segments.<구간>.{junctions, nodes, design_Pa}` | ID 목록, Pa | K 보정 목표 (`system/calibration.py`) |
+| `solution.method` | `steady_then_transient` | 정상상태를 구한 뒤 시간에 따른 변화를 계산 |
+| `solution.hold_transient.t_end_s` | `400` | 입력이 바뀌기 전 유지 구간의 끝 |
+| `solution.transient.t_end_s` | `600` | 변경 후 응답을 관찰할 마지막 시각 |
 
-### `operation.yaml`
+유지 구간도 실제로 계산한다. 여러 입력을 함께 바꾸면 **가장 먼저 변화하는 시각**을 유지 구간의 끝으로 정한다.
+출력과 유량을 함께 바꾸려면 하나의 `inputs` 아래에 두 대상을 나란히 둔다.
 
-| 키 | 단위 | 쓰는 곳 |
+## 3. 변화 형태와 작성 조건
+
+`interpolation`은 표의 두 점 사이 값을 정한다. 위 표에 적용하면 다음과 같이 동작한다.
+
+| 값 | 400–420초의 동작 | 첫 변화 시각 |
 | --- | --- | --- |
-| `reactor.power_distribution.{type, axial_fraction, channel_fraction}` | 1, (17,), 유로별 | 지정 출력 분포. 조건의 `reactor.power_distribution`과 같아야 함 |
-| `compressor.*` (`rated_heat_to_helium_W` 등) | W, rad/s, Pa | 순환기 heat input Q = Q_rated (ṁ/ṁ_rated)³ |
-| `boundaries.sg_heat_sink.{mode, phase_change, water_temperature_K, overall_U_estimate_W_m2K}` | –, K, W/(m²·K) | SG-0 (조건의 물 온도와 같아야 함) |
-| `initial_distribution.stations[].{node, T_K, p_Pa}` | K, Pa | 초기 추정 온도, 지점 압력 비교 |
-| `helium_inventory.reference_kg` | kg | 재고량 비교 기준 (R22 2,585 kg, 정체 공간 포함 총재고와 비교) |
-| `helium_inventory.stagnant_volume_temperature_K` | K | 정체 공간 He 온도 [가정]. 비교용 총재고 추정에만 쓰며 과도 질량 보존 진단에는 쓰지 않음 |
+| `linear` | 일정한 속도로 감소 | 400초 |
+| `half_cosine` | 시작과 끝에서 변화가 완만한 곡선으로 감소 | 400초 |
+| `previous` | 이전 값을 유지하다 420초에 즉시 감소 | 420초 |
 
-### `scenarios/steady_state.yaml`
+같은 표에서 `previous`로 바꾸면 유지 종료 시각도 420초로 맞춰야 한다.
+**400초에 즉시 낮추려면** `previous`와 `[0, 350000000]`, `[400, 280000000]` 두 점을 사용하고 유지 종료 시각을 400초로 둔다.
 
-- `id: S0`, `default_condition`, `conditions.<이름>`
-- **공통:**
-  - `domain.{nodes, heat_structures, closed_junctions}`
-  - `reactor.{thermal_power_W, power_distribution}`, `bypass_model`
-  - `helium_properties` (`파일#helium`), `solid_properties`
-  - `rccs.{model_level: RCCS-0, boundary_temperature_K}`
-  - `comparison` (참고), `acceptance` (판정)
-- **개방 영역 (core_benchmark):**
-  - `inlet_boundary.{junction, mass_flow_kg_s, temperature_K}`
-  - `outlet_boundary.{junction, pressure_Pa}`
-  - `benchmark_subcases`, `default_subcase` (2b 고정 물성만 구현)
-- **폐루프 (system_loop):**
-  - `pressure_closure.{type: pressure, location, pressure_Pa, replaced_residual_id}`
-  - `circulator.{boundary_type: prescribed_mass_flow, mass_flow_kg_s}`, `mlsv: open`
-  - `sg_heat_sink.{model_level: SG-0, calibration_target_helium_outlet_K}`
-- **`solution`:**
-  - `method: solve_steady_state`, `jacobian: sparse_finite_difference`
-  - `newton.{max_iter, rtol, atol}`, `acceptance.scaled_residual_max`
-  - `hold_transient.{t_end_s, dt_initial_s, rtol, atol, max_step_s, max_order}`
-  - 데모용 `solver.yaml`과 별개다.
+출력은 `core.power`·`W`, 유량은 `main_circulator.mass_flow`·`kg/s`로 작성한다. 유량 입력은 폐루프 `system_loop`에서만 지원한다.
+유량 변화 예제는 `flow_table_linear.yaml`에 있다. 현재 방식은 이력을 직접 지정하며 센서에 따른 자동 제어는 지원하지 않는다.
 
-### 덮어쓰기 파일
+표에는 두 점 이상을 적고 시간은 0부터 순서대로 증가시킨다. 첫 값은 초기조건과 같아야 하며 출력은 0 이상, 유량은 0보다 커야 한다.
+입력 시각은 계산 종료를 넘을 수 없다. 마지막 계단 변화는 종료 시각보다 앞에 둬야 그 뒤의 응답을 계산할 수 있다.
+숫자는 단위에 맞춰 쓴다. 350 MW는 `350000000` 또는 `3.5e+8` W이며 `350` W와 다르다.
+기존 `events` 형식도 지원하지만 같은 대상에 `events`와 `inputs`를 함께 지정할 수는 없다.
 
-- **`config/assumptions/*.yaml` (`--assumptions`):**
-  - `meta`·`geometry`·`operation`만 쓴다.
-  - config의 `null`/누락 키만 채운다. 원문 값을 바꾸면 오류다.
-  - 메타데이터의 `assumptions`에 기록된다. 형식은 `config/assumptions/README.md`.
-- **`config/calibration/*.yaml` (`--calibration`, `python main.py --calibrate`로 생성):**
-  - `geometry.junctions.<J>.K_form`만 담는다. `meta.input_fingerprint`(유효 입력값 지문)가 현재 입력과 다르면 적용하지 않고 멈춘다.
-  - `meta.kind: calibration`, `meta.basis.condition`, `meta.depends_on_assumptions`, 입력 해시를 담는다.
-  - 다른 조건에 넘기거나 의존 가정 파일 없이 넘기면 오류다.
+## 4. 실행과 설정 조정
+
+터미널에서 새 파일을 선택한다. 메뉴 없이 실행하려면 다음 명령을 사용한다.
+
+```text
+python main.py --scenario power_drop.yaml --condition system_loop --output-dir output/results/power_drop
+```
+
+형상·초기조건이 같은 보정 파일은 `--calibration <파일>`로 적용한다. 터미널에서는 적용 여부를 묻는다.
+보정 K는 초기 설계조건의 압력손실 목표에 맞춘 계수다. 형상이나 초기 운전점을 바꿨다면 다시 보정해야 하며,
+미래의 출력·유량 표만 바꾸는 경우에는 초기조건이 달라지지 않는다.
+`python main.py --calibrate`는 기본 폐루프 조건의 보정 파일을 갱신한다. 다른 초기조건은 해당 `--scenario`·`--condition`을 지정해 보정한다.
+
+진행 로그는 `config/simulation.yaml`의 `progress_logging.every_steps`에 정한 누적 수용 스텝마다 출력한다 (기본 5).
+수용 스텝은 오차 기준을 만족해 채택한 계산이다. 간격은 파일에서만 바꾸며 다음 계산부터 적용된다.
+로그 간격은 계산 간격이나 CSV 저장 간격을 바꾸지 않는다. 시작·완료·재시도 메시지는 별도로 표시한다.
+
+| 설정·표시 | 의미 |
+| --- | --- |
+| 로그의 `step` / `t` | 전체 계산의 누적 수용 스텝 / 시뮬레이션 시각 |
+| 로그의 `dt` / `wall` | 한 스텝에서 진행한 모의 시간 / 해당 적분 구간의 실제 경과 시간 |
+| 로그의 `RETRY` | 그 시도를 채택하지 않고 다시 계산함. 메시지 하나만으로 전체 실패를 뜻하지는 않음 |
+| `solution.transient.max_step_s` | 변경 후 계산에서 한 스텝이 진행할 수 있는 최대 시간 |
+| `solution.transient.rtol` / `atol` | 스텝 오차를 판단할 상대·절대 허용 기준 |
+
+진행률 백분율은 현재 적분 구간 기준이다. 입력 표의 점에서 구간이 바뀌면 백분율은 다시 시작할 수 있다.
+빠른 변화를 더 자세히 보려면 최대 스텝과 허용오차를 검토하고 결과가 얼마나 달라지는지 비교한다. CSV의 시간 간격은 일정하지 않다.
+
+공통 형상은 `config/geometry.yaml`, 운전 자료·초기 추정은 `config/operation.yaml`에 있다.
+`--config-dir`는 이 파일들과 `simulation.yaml`, `scenarios/`를 함께 갖춘 입력 폴더를 지정한다.
+물성·가정·보정 파일의 상대 경로는 프로젝트 최상위 기준이다. `--assumptions <파일>`은 누락된 값만 채우며 `config/solver.yaml`은 합성 데모 전용이다.
+
+## 5. 결과 확인
+
+계산 직후 결과 메뉴가 열리면 **[1] 요약·판정**에서 검사 결과와 수행 여부를 먼저 확인한다.
+그다음 **[3] 그래프 저장·열기**에서 변수명을 검색하고 표시된 번호를 쉼표로 구분해 선택한다.
+검색어를 비우면 전체 변수 목록을 볼 수 있다. 초기값 대비 변화량과 섭씨 표시를 선택할 수 있고, 단위가 다른 값은 별도 축에 표시된다.
+그래프는 해당 결과 폴더의 `figures/`에 저장된다.
+
+이전 계산은 주 메뉴 **[3] 저장된 결과 조회·변수 검색·그래프**에서 연다.
+지정 입력과 장치 응답을 함께 보려면 `*_outputs.csv`, 계산 변수 자체를 찾으려면 `*_states.csv`를 선택한다.
+`*_meta.json`에는 단위·입력·검사 결과·저장 이력의 극값이 있고, 메뉴에서 실행한 명령·종료 상태는 `execution.json`에 있다.
+폐루프의 공통 압력은 `*_states.csv`의 `p_sys`, 순환기 승압은 `*_outputs.csv`의 `main_circulator.pressure_rise`로 확인한다.
+
+출력 감소 예제는 다음 순서로 읽는다.
+
+1. `control.Q_core_W`가 지정한 시각과 값으로 바뀌는지 확인한다. 유량 입력 표를 사용한 사례에서는 `control.m_dot_kg_s`도 확인한다.
+2. 변경 전의 온도·압력이 거의 일정한지 본다. 이때부터 큰 변화가 있으면 입력 변화와 별개로 초기상태를 확인한다.
+3. `core.solid.T_fuel_max`, `rpv.T_max` 등을 같은 시간축에서 비교한다. 반응 시작 시각과 최종값·최솟값·최댓값을 함께 본다.
+
+출력 감소 시험에서는 최고온도가 변경 전 초기값일 수도 있다. 최고온도 하나만 비교하면 이후의 냉각 차이를 놓칠 수 있다.
+온도는 고체에 저장된 열의 영향도 받으므로 출력 감소 비율과 온도 감소 비율이 같다고 가정하지 않는다.
+
+`comparison`은 참고값과의 비교, `acceptance`는 온도 등에 정한 상한이다. 과도 계산은 전체 저장 이력의 최댓값과 상한을 비교한다.
+`numerical_acceptance`는 초기상태·질량·에너지 등 수치 검사를 담는다. 미수행 항목이 있는지도 확인한다.
+파일이 생성됐어도 검사가 실패할 수 있으며, 모든 수행 항목이 `PASS`여도 실제 장치와의 일치까지 검증된 것은 아니다.
+
+## 입력 오류가 날 때
+
+| 메시지·상황 | 확인할 곳 |
+| --- | --- |
+| `first value must match` | `conditions`의 초기값과 시간 표의 0초 값, 단위 |
+| `hold_transient.t_end_s must equal` | 보간 방법에 따른 첫 변화 시각과 유지 종료 시각 |
+| `conflicting writers` | 같은 대상에 남아 있는 `events`와 `inputs` |
+| 보정 입력 지문 불일치 | 보정할 때와 현재의 형상·초기조건. 바뀐 조건으로 재보정 |
+
+수치 풀이가 실패하면 메뉴 실행은 `run.log`, 명령행 실행은 화면에 남은 오류 메시지를 입력과 함께 확인한다.
+파일 누락이나 입력 오류는 종료 코드 2, 풀이·판정 실패는 3으로 끝난다. 0은 수행한 검사 통과를 뜻한다.
+종료 코드 0인 경우에도 검사 수행 여부를 함께 확인한다.
+전체 입력 예제는 [영문 매뉴얼](scenario_manual/HAMSTER_Scenario_Input_and_Execution_Manual.docx), 모델 가정은 [모델 안내](model.md)를 참고한다.

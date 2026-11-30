@@ -1,4 +1,4 @@
-"""배관 1D 질량·운동량·에너지 보존 (Role 2).
+"""배관 1D 질량·운동량·에너지 보존.
 
 팀 보고서 [2] 파트 B §3의 1D FVM residual(physics.flow)와 파트 C·D의 압력손실(physics.pressure_loss)을 쓰는
 두 포트 배관 Component다. 덕트, riser, 환형부처럼 단면이 일정한 유로를 N셀로 나눈다.
@@ -56,7 +56,8 @@ class Piping(Component):
         if c.get("z_faces_m") is not None:
             # 비균일 수직 셀: 셀 경계 고도 배열 (예: SG He 측 heat_exchanger.helium_side.elevation_profile_m)
             z = np.asarray(c["z_faces_m"], dtype=float)
-            if z.ndim != 1 or z.size < 2 or np.any(np.diff(z) == 0):
+            if (z.ndim != 1 or z.size < 2 or not np.all(np.isfinite(z))
+                    or not (np.all(np.diff(z) > 0) or np.all(np.diff(z) < 0))):
                 raise ValueError(f"{where}.z_faces_m must be a strictly monotone 1-D array")
             n = z.size - 1
             self.dz = np.abs(np.diff(z))
@@ -80,6 +81,8 @@ class Piping(Component):
         self.V = self.A * self.dz
         self.roughness = float(c.get("roughness_m", 0.0) or 0.0)
         shape = c.get("shape", "circular")
+        if shape not in ("circular", "parallel_plates"):
+            raise ValueError(f"{where}.shape must be circular or parallel_plates")
         self.phi_s = pl.PHI_S_CIRCULAR if shape == "circular" else pl.PHI_S_PARALLEL_PLATES
         if self.initial is None:
             raise ValueError(f"Piping '{self.name}' requires initial=dict(m_dot, T, p)")

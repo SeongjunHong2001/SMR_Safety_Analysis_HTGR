@@ -9,17 +9,17 @@ meta:
     condition: system_loop
     targets: geometry.yaml pressure_loss_calibration.segments.*.design_Pa (PSID R19
       Table 5.3-5)
-  created_utc: '2026-11-28T01:56:53+00:00'
+  created_utc: '2026-11-28T06:45:25+00:00'
   code_version:
-    commit: 7bcb152e0e32d493c7c2dd9e70360144ce68def1
-    branch: role5/s0-builder-calibration
+    commit: 19d8a5970ac9d2fda15e38d6c3ce61abea7e4988
+    branch: codex/post-merge-audit
     dirty: true
   depends_on_assumptions: []
   input_fingerprint:
-    version: 1
-    sha256: 3638a791182f01e80dcfc0701cb1d6d5e55c9430d55049d8503fb9ac7c1c17f5
+    version: 2
+    sha256: 31608051af4718b247d880659963ed2c05ba22ec8c416810400c2da7851f0792
     parts:
-      geometry: 4d43929ff49cb36eb1c630cd4728f1df30ea7f2559150e099ade4d01217c4d85
+      geometry: de75354fabf40bb6a4ef0088fd3ef4dbff6fcb1c6ae2571ee2a6d379ec9c1d46
       operation: a11679e9fca9d6c9163c01c0063e01a2fe921ba597d69bceffca27c7a5269c40
       condition: b8d702c3a1ef0fbfdc3ab3a51906b0845428ed75c2a9ca0b0932391162f0a430
       helium_properties: 596374f6b7e6a0168ba4966e885f644488d6b718b37e5f890a525c653dd88144

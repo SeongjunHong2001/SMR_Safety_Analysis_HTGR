@@ -1,4 +1,4 @@
-"""Role 2 노심 유체 모델.
+"""노심 유체 모델.
 
 ``CoreFluid``는 상위 ``Core``가 요구하는 인터페이스(Protocol)이고, ``ParallelChannelCoreFluid``가 그 실제 구현이다.
 
@@ -352,7 +352,7 @@ class ParallelChannelCoreFluid(Component):
         return np.concatenate(rho) * self.helium_volumes()
 
     def coupling_state(self, t, y, context):
-        """Role 3 결합용 현재 trial 상태 (셀 순서 = cell_order, 모두 (M·N,)).
+        """결합용 현재 trial 상태 (셀 순서 = cell_order, 모두 (M·N,)).
 
         T_bulk, rho, mu, k, cp, m_dot(셀 양쪽 면 평균), p_sys, D_h, A_flow, dz, shape(유로별 문자열 튜플)
         """

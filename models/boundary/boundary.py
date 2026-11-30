@@ -1,6 +1,6 @@
 """외부 급수/증기/냉각조건 시나리오.
 
-TODO: 담당자가 변수 및 공간 이산화 모델 확정 후 완성.
+TODO: 변수와 공간 이산화 모델을 정의한 뒤 구현한다.
 """
 from interfaces.component import Component
 
