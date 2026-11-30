@@ -87,7 +87,7 @@ class UnitCellCoreCoupling:
             bs = self.solid.slices[(col.label, "block")]
             T_b, T_he = T_s[bs], fs["T_bulk"][sl]
             A_w = 4.0 * fs["A_flow"][sl] / fs["D_h"][sl] * fs["dz"][sl]
-            G_bw = self.solid.wall_conductance(col.label)
+            G_bw = self.solid.wall_conductance(col.label, T_b)
             G_h0 = self._h(fs, sl, T_b) * A_w
             T_w = (G_bw * T_b + G_h0 * T_he) / (G_bw + G_h0)
             G_h = self._h(fs, sl, T_w) * A_w

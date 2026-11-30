@@ -1,0 +1,15 @@
+# =====================================================================
+# 공기 물성 (RCCS-1 공기 루프용) — 이상기체 + Sutherland 식
+# =====================================================================
+# R1 Table AIV.14(공기)는 식이 그림으로만 실려 있어 텍스트로 옮기지 못했다. 대신 아래 문헌 값을 쓴다 (담당 5, 2026-11-30).
+# 단위 SI. 적용 범위는 RCCS 공기 온도 250–500 K로 본다.
+air:
+  source: "F.M. White, Viscous Fluid Flow (3rd ed.) Table 1-2·1-3 (Sutherland), Incropera Table A.4 (cp)"
+  molar_mass_kg_mol: 0.028966
+  universal_gas_constant_J_molK: 8.314462618
+  specific_gas_constant_J_kgK: 287.05      # [계산] 8.314462618 / 0.028966
+  cp_J_kgK: 1007.0                         # [문헌] 300 K (400 K 1014, 차이 0.7 %) — 상수 [가정]
+  viscosity_sutherland: {mu0_Pa_s: 1.716e-5, T0_K: 273.15, S_K: 110.4}
+  conductivity_sutherland: {k0_W_mK: 0.0241, T0_K: 273.15, S_K: 194.0}
+  valid_T_K: [250.0, 500.0]
+  pressure_Pa: 101325.0                    # [원문] R1 AIV-19 "air pressure outside the core is one atmosphere"

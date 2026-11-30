@@ -11,6 +11,10 @@
     전역 ``p_sys``를 differential·owner ``primary_loop``로 한 번만 등록하고, 국부 기준식 R_p_ref = p − p_sys = 0을 더한다.
     정상 초기화용 인스턴스(steady_pressure_closure 지정)는 자기 질량식을 p_sys − p_sys,0 = 0으로 바꾼다
     (보고서 D2 결정: 기준압 폐합. 과도 인스턴스는 원래 질량식을 쓴다).
+    재고량 폐합(steady_inventory_closure = f(t, y, context) → M_total − M_target [kg])을 주면 질량식을 그 식으로 바꾼다.
+혼합 기체 (물 유입)
+    물성 provider가 ``composition_rate``(전역 조성 변화에 따른 ∂ρ/∂w·ẇ)를 주면 질량식에 V·(∂ρ/∂w ẇ)를 더한다
+    (system/composition.py, 전역 균일 조성 근사). 순수 He provider는 이 항이 없다.
 """
 from __future__ import annotations
 
@@ -27,8 +31,8 @@ class Plenum(Component):
     """0D 유한체적 플레넘. ``config``는 geometry.yaml ``flow_network.nodes.<이름>`` dict."""
 
     def __init__(self, config=None, properties=None, *, name="plenum", initial=None, port_elevations=None,
-                 port_labels=None, owns_p_sys=False, steady_pressure_closure=None, heat_rate=0.0,
-                 eps_mdot_rel=1.0e-4, p_sys_key="p_sys"):
+                 port_labels=None, owns_p_sys=False, steady_pressure_closure=None, steady_inventory_closure=None,
+                 heat_rate=0.0, eps_mdot_rel=1.0e-4, p_sys_key="p_sys", port_aliases=None):
         self.config = dict(config or {})
         self.properties = properties
         self.name = name
@@ -36,9 +40,14 @@ class Plenum(Component):
         self.owns_p_sys = bool(owns_p_sys)
         self.steady_pressure_closure = (None if steady_pressure_closure is None
                                         else float(steady_pressure_closure))
-        if self.steady_pressure_closure is not None and not self.owns_p_sys:
-            raise ValueError("steady_pressure_closure is only for the p_sys-owning (lower) plenum")
+        self.steady_inventory_closure = steady_inventory_closure
+        if (self.steady_pressure_closure is not None or steady_inventory_closure is not None) and not self.owns_p_sys:
+            raise ValueError("steady closures are only for the p_sys-owning (lower) plenum")
+        if self.steady_pressure_closure is not None and steady_inventory_closure is not None:
+            raise ValueError("give one steady closure (pressure or inventory)")
         self.heat_rate = heat_rate
+        self.port_aliases = dict(port_aliases or {})
+        self.mass_source = None      # f(t, y, context) → kg/s, 이 플레넘 엔탈피로 들어오는 질량 (흑연–증기 반응 탄소)      # 예: {'inlet': 'J05', 'outlet': 'J06_J08'} (주 연결 별칭)
         self.eps_mdot_rel = float(eps_mdot_rel)
         self.p_sys_key = p_sys_key
         self._ready = False
@@ -82,6 +91,7 @@ class Plenum(Component):
 
     def port(self, label):
         """포트 라벨(예: 'to_core')로 FluidStreamPort를 찾는다."""
+        label = label if label in self.port_labels else self.port_aliases.get(label, label)
         return self.ports()[self.port_name(self.port_labels.index(label))]
 
     def _pk(self, i, field):
@@ -122,9 +132,16 @@ class Plenum(Component):
         q = float(self.heat_rate(t, y, context) if callable(self.heat_rate) else self.heat_rate)
         if self.steady_pressure_closure is not None:
             mass = p_sys - self.steady_pressure_closure
+        elif self.steady_inventory_closure is not None:
+            mass = float(self.steady_inventory_closure(t, y, context))
         else:
             mass = float(flow.mass_residual(self.V, he.drho_dp(p_sys, h), he.drho_dh(p_sys, h), p_sys_dot, h_dot,
                                             m.sum(), 0.0))
+            comp_rate = getattr(he, "composition_rate", None)
+            if comp_rate is not None:
+                mass += self.V * float(comp_rate(p_sys, h, ydot, context))
+            if self.mass_source is not None:
+                mass -= float(self.mass_source(t, y, context))
         inflow = np.asarray(flow.smooth_positive(m, self.m_eps), dtype=float)
         energy = rho * self.V * h_dot - self.V * p_sys_dot + float(np.dot(inflow, h - h_in)) - q
         parts = [mass, energy]
@@ -138,8 +155,9 @@ class Plenum(Component):
     def residual_ids(self):
         if not self._ready:
             return None
-        ids = [self.key("steady_pressure_closure" if self.steady_pressure_closure is not None else "mass"),
-               self.key("energy")]
+        closure = ("steady_pressure_closure" if self.steady_pressure_closure is not None else
+                   "steady_inventory_closure" if self.steady_inventory_closure is not None else "mass")
+        ids = [self.key(closure), self.key("energy")]
         if self.owns_p_sys:
             ids.append(self.key("pressure_reference"))
         for i in range(self.n_ports):
@@ -150,7 +168,8 @@ class Plenum(Component):
         if not self._ready:
             return None
         cp = float(self.properties.cp(self.initial["p"], self.initial["T"]))
-        scales = [1.0e5 if self.steady_pressure_closure is not None else self.m_nominal,
+        scales = [1.0e5 if self.steady_pressure_closure is not None else
+                  1.0 if self.steady_inventory_closure is not None else self.m_nominal,
                   self.m_nominal * cp * 10.0]
         if self.owns_p_sys:
             scales.append(1.0e3)

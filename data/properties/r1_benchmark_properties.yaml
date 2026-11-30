@@ -134,6 +134,32 @@ thermal_insulation:                      # Kaowool, cross duct·UPTPS
   emissivity: 0.85
 
 # ---------------------------------------------------------------------
+# 연료 컴팩트 유효 밀도·비열 — R1 Table I.4 (TRISO 치수·밀도, 충전율), AIV-2·3 (질량·에너지 가중),
+#   Table AIV.6 (PyC·버퍼 cp = H-451), AIV.7 (기지 흑연 1740 kg/m³, cp = H-451), AIV.8 (SiC cp 식),
+#   AIV-10·12 (UC0.5O1.5 커널은 UO2 물성: Fink 식, C2(B) = 8.463e-3 (1 + 0.011 B))
+#   ρ_eff = α Σ f_i ρ_i + (1 − α) ρ_m,   cp_eff = [α Σ f_i ρ_i cp_i + (1 − α) ρ_m cp_m] / ρ_eff
+#   f_i: TRISO 입자 체적 중 층 i 비율 (Table I.4 반지름으로 계산). 2026-11-30 옮김 (담당 5, 원문 대조 필요)
+# ---------------------------------------------------------------------
+fuel_compact_effective:
+  source: "R1 Table I.4, AIV-2, AIV-3, Table AIV.6–AIV.8, AIV-12"
+  packing_fraction: 0.350
+  layer_outer_radius_cm: {kernel: 0.02125, buffer: 0.03125, ipyc: 0.03475, sic: 0.03825, opyc: 0.04225}
+  layer_density_kg_m3: {kernel: 10500, buffer: 1000, ipyc: 1900, sic: 3200, opyc: 1900}   # Table I.4
+                                         #   Table AIV.8 SiC 4210은 SiC 이론밀도(3210)와 맞지 않아 설계값 3200을 쓴다
+  matrix_density_kg_m3: 1740             # Table AIV.7
+  layer_cp: {kernel: uo2_fink, buffer: graphite_H451, ipyc: graphite_H451, sic: sic_snead, opyc: graphite_H451}
+  matrix_cp: graphite_H451
+  sic_cp: [925.65, 0.3772, -7.9259e-5, -3.1946e+7]   # cp = c0 + c1 T + c2 T² + c3/T² (Snead, Table AIV.8)
+  uo2_cp_fink:                           # cp = C1 θ² e^{θ/T}/(T² (e^{θ/T} − 1)²) + 2 C2 T + C3 Ea e^{−Ea/T}/T²
+    C1: 302.27                           # [문헌] J.K. Fink, J. Nucl. Mater. 279 (2000) — R1 AIV-12 식 이미지 판독 불가로 원 문헌 계수
+    C2: 8.463e-3                         # [원문] R1 AIV-12 (B = 0 at%)
+    C3: 8.741e+7
+    theta_K: 548.68
+    Ea_K: 18531.7
+    burnup_atom_percent: 0.0             # [가정] 연소도 효과(C2 1.1 %/at%) 무시
+  temperature_range_K: [298.15, 3120.0]
+
+# ---------------------------------------------------------------------
 # Ex. 2a·2b 고정 물성 — R1 Table AIV.1 (p.81)
 #   null transient로 정상해를 구하면 열용량은 1000 K 값을 쓴다. 공극률 보정 없음.
 # ---------------------------------------------------------------------
