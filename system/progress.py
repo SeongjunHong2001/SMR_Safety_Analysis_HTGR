@@ -34,12 +34,13 @@ def load_progress_options(config_dir=None):
 
 
 class IntegrationProgress:
-    def __init__(self, log, options=None, label='hold', step_offset=0):
+    def __init__(self, log, options=None, label='hold', step_offset=0, *, residual_ids=()):
         self.log = log
         self.options = options if options is not None else load_progress_options()
         self.label = label
         self.started = time.perf_counter()
         self.step_offset = step_offset
+        self.residual_ids = tuple(residual_ids)
 
     def __call__(self, event):
         phase, t = event['phase'], event['t']
@@ -50,9 +51,13 @@ class IntegrationProgress:
         now = time.perf_counter()
         if phase == 'rejected':
             status = 'RETRY' if event.get('will_retry', True) else 'FAILED'
+            index = event.get('residual_index')
+            reason = event['reason']
+            if index is not None and 0 <= index < len(self.residual_ids):
+                reason += f' equation={self.residual_ids[index]}'
             self.log(f"{prefix} {status} step={self.step_offset + event['steps']} t={t:.6g} s -> {event['attempted_t']:.6g} s "
                      f"dt={event['step']:.3g} s order={event['order']} "
-                     f"rejected={event['rejected_steps']}: {event['reason']}")
+                     f"rejected={event['rejected_steps']}: {reason}")
             return
         if phase == 'started':
             self.log(f"{prefix} start: {t:g} -> {event['t_end']:g} s")

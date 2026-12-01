@@ -21,6 +21,7 @@ import numpy as np
 from interfaces.component import Component
 from interfaces.ports import FluidStreamPort
 from models._inputs import GEOMETRY, ModelInputMissing, require
+from models._transport import channel_energy_dependencies
 from physics import flow
 from physics import pressure_loss as pl
 
@@ -225,6 +226,13 @@ class Piping(Component):
         m = self.m_nominal
         return np.concatenate((np.full(self.n, m), np.full(self.n, m * cp * 10.0), np.full(self.n + 1, 1.0e3),
                                [m, cp * 100.0, m, cp * 100.0]))
+
+    def jacobian_dependencies(self):
+        return channel_energy_dependencies(
+            [self.key(f"energy[{i}]") for i in range(self.n)],
+            self.key("h_he"), self.key("m_dot_fluid_face"),
+            self._pk("helium_inlet", "h_instream"), self._pk("helium_outlet", "h_instream"),
+        )
 
     # ------------------------------------------------------- 재고량·출력
     def helium_volumes(self):

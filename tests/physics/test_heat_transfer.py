@@ -149,6 +149,21 @@ def test_zero_and_reverse_flow_are_finite_and_symmetric():
         assert fwd == pytest.approx(rev, rel=1e-12)
 
 
+@pytest.mark.parametrize("include_nc,with_rho", [(True, True), (False, True), (False, False)])
+def test_coefficient_matches_diagnostics_for_broadcast_states(include_nc, with_rho):
+    corr = McEligotConvection(include_nc=include_nc)
+    state = _he_state(6.39e6, 900.0, 950.0, 0.01, rho=with_rho)
+    state.update(m_dot=np.array([-0.01, 0.0, 0.01])[:, None], T_wall=[950.0, -1.0])
+    geometry = dict(D_h=0.0159, A_flow=2e-4)
+    np.testing.assert_array_equal(corr.coefficient(state, geometry), corr.evaluate(state, geometry)["h_conv"])
+    if not include_nc and with_rho:
+        state["rho"] = np.ones((1, 3, 2))
+        with pytest.raises(ValueError):
+            corr.evaluate(state, geometry)
+        with pytest.raises(ValueError):
+            corr.coefficient(state, geometry)
+
+
 def test_laminar_floor_and_shape():
     p = 6.39e6
     st = _he_state(p, 900.0, 900.0, 0.0, rho=False)

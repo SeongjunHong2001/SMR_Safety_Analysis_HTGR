@@ -46,6 +46,7 @@ class FixedTemperatureWaterSink:
         self.name = name
         self.T_water = float(T_w)
         self.helium_side = helium_side
+        self.isolated_at = None
         self.U_fixed = None if U is None else float(U)
         self.target = None if calibrate_outlet_K is None else float(calibrate_outlet_K)
         est = sink_config.get("overall_U_estimate_W_m2K")
@@ -86,6 +87,17 @@ class FixedTemperatureWaterSink:
     def ports(self):
         return {}
 
+    def isolate(self, t):
+        """Stop heat transfer to the secondary without changing the helium flow path."""
+        if self.isolated_at is None:
+            self.isolated_at = t
+
+    def heat_removed(self, t, y, context):
+        if self.isolated_at is not None and t >= self.isolated_at:
+            return np.zeros_like(self.helium_side.area_heat)
+        fs = self.helium_side.coupling_state(t, y, context)
+        return self.U(y, context) * self.helium_side.area_heat * (fs["T_bulk"] - self.T_water)
+
     def residual_ids(self):
         return (f"{self.name}.U_calibration",) if self.calibrating else ()
 
@@ -94,7 +106,6 @@ class FixedTemperatureWaterSink:
 
     def outputs(self, t, y, context):
         U = self.U(y, context)
-        fs = self.helium_side.coupling_state(t, y, context)
-        Q = U * self.helium_side.area_heat * (fs["T_bulk"] - self.T_water)
+        Q = self.heat_removed(t, y, context)
         return {f"{self.name}.U_overall": U, f"{self.name}.Q_removed": float(Q.sum()),
                 f"{self.name}.T_water": self.T_water}

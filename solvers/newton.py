@@ -2,13 +2,16 @@
 from dataclasses import dataclass
 import numpy as np
 from scipy import sparse
-from .jacobian import finite_difference_jacobian
+from .jacobian import finite_difference_jacobian, prepare_sparsity
 from .error_control import rms_norm
 from .linear_solver import LinearSolveFailure, solve_linear
 
 class NewtonFailure(RuntimeError):
     """뉴턴 반복에서 유효한 보정량이나 수렴한 해를 얻지 못할 때 발생한다."""
-    pass
+
+    def __init__(self, *args, residual_index=None):
+        super().__init__(*args)
+        self.residual_index = residual_index
 
 @dataclass
 class NewtonOptions:
@@ -33,7 +36,7 @@ def newton_solve(fun, x0, *, options=None, residual_scale=None,
     x = np.asarray(x0, dtype=float).copy()
     if x.ndim != 1 or not x.size or not np.all(np.isfinite(x)):
         raise ValueError("Newton initial state must be a nonempty finite 1-D vector")
-    r = np.asarray(fun(x), dtype=float)
+    r = np.array(fun(x), dtype=float, copy=True)
     if r.shape != x.shape:
         raise ValueError("Newton residual must be a 1-D vector matching the state")
     scale = np.ones_like(r) if residual_scale is None else np.asarray(residual_scale, dtype=float)
@@ -46,9 +49,14 @@ def newton_solve(fun, x0, *, options=None, residual_scale=None,
     if options.atol < 0 or options.rtol < 0:
         raise ValueError("Newton tolerances must be nonnegative")
     norm = lambda rr: float(np.linalg.norm(rr/scale, ord=np.inf)) if rr.size else 0.0
+
+    def failure(message):
+        index = int(np.argmax(np.abs(r / scale))) if r.size else None
+        return NewtonFailure(message, residual_index=index)
+
     err = norm(r)
     if not np.isfinite(err):
-        raise NewtonFailure("Newton initial residual is non-finite")
+        raise failure("Newton initial residual is non-finite")
     target = options.atol + options.rtol * max(1.0, err)
     if progress is not None:
         progress({'iteration': 0, 'residual_norm': err, 'target': target, 'damping': None})
@@ -57,22 +65,26 @@ def newton_solve(fun, x0, *, options=None, residual_scale=None,
             return NewtonResult(x=x, iterations=k, residual_norm=err)
         if k == options.max_iter and (correction_scale is None or k == 0):
             break
-        jac = (finite_difference_jacobian(fun, x, step_scales=fd_scales,
-                                          sparsity=jacobian_sparsity)
-               if jacobian is None else jacobian(x))
+        if jacobian is None:
+            if jacobian_sparsity is not None:
+                jacobian_sparsity = prepare_sparsity(jacobian_sparsity)
+            jac = finite_difference_jacobian(fun, x, step_scales=fd_scales,
+                                             sparsity=jacobian_sparsity, base_residual=r)
+        else:
+            jac = jacobian(x)
         jac = jac.astype(float) if sparse.issparse(jac) else np.asarray(jac, dtype=float)
         if jac.shape != (r.size, x.size):
             raise ValueError("Newton Jacobian shape must match the system")
         entries = jac.data if sparse.issparse(jac) else jac
         if not np.all(np.isfinite(entries)):
-            raise NewtonFailure("Newton Jacobian is non-finite")
+            raise failure("Newton Jacobian is non-finite")
         try:
             # 단위가 다른 residual 식을 비교할 수 있도록 야코비안의 각 행과 우변을 같은 척도로 나눈다.
             scaled_jac = (jac.multiply(1.0 / scale[:, None]) if sparse.issparse(jac)
                           else jac / scale[:, None])
             dx = solve_linear(scaled_jac, -r / scale)
         except LinearSolveFailure as exc:
-            raise NewtonFailure(str(exc)) from exc
+            raise failure(str(exc)) from exc
         # 보정 척도가 주어지면 residual과 함께 보정량의 가중 RMS도 수렴 판정에 사용한다.
         small_correction = correction_scale is not None and rms_norm(dx / correction_scale) <= 0.03
         if k > 0 and small_correction and err <= target:
@@ -91,7 +103,7 @@ def newton_solve(fun, x0, *, options=None, residual_scale=None,
             except FloatingPointError:
                 trial_error = np.inf
             if np.isfinite(trial_error) and trial_error < err:
-                x, r, err = candidate, r_try, trial_error
+                x, r, err = candidate, r_try.copy(), trial_error
                 if progress is not None:
                     progress({'iteration': k + 1, 'residual_norm': err,
                               'target': target, 'damping': damping})
@@ -102,5 +114,5 @@ def newton_solve(fun, x0, *, options=None, residual_scale=None,
         else:
             if small_correction and err <= target:
                 return NewtonResult(x=x, iterations=k, residual_norm=err)
-            raise NewtonFailure(f"Newton line search failed after iteration {k+1}; norm={err:.3e}")
-    raise NewtonFailure(f"Newton did not converge in {options.max_iter} iterations; norm={err:.3e}")
+            raise failure(f"Newton line search failed after iteration {k+1}; norm={err:.3e}")
+    raise failure(f"Newton did not converge in {options.max_iter} iterations; norm={err:.3e}")

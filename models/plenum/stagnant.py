@@ -4,7 +4,8 @@
 질량만 계산한다 — 감압 시 정체 공간 He가 플레넘으로 빠져나가 보존 재고에 포함된다.
     질량    V ρ_p(p_sys, h_s) ṗ_sys − ṁ = 0           (ṁ: 정체 공간으로 들어가면 양수)
     유출    h_outflow − h_s = 0,  h_s = h(p_sys, T_s)
-    벽 열   Q_w = s⁺(ṁ) (h_s − h_instream) + M ḣ_s − V ṗ_sys → 보존 진단 경계 항
+    수송열  F = ṁ h* (h*: 매끄러운 상류차분, 플레넘에는 −F 적용)
+    벽 열   Q_w = −ṁ(h* − h_s) + M ḣ_s − V ṗ_sys → 보존 진단 경계 항
            순수 He에서는 ḣ_s = 0. 혼합 기체는 조성에 따른 h_s·ρ 변화를 모두 포함한다.
 등온 [가정]: 정체 공간 He는 큰 금속 면과 접해 있어 압력 변화 시간 척도(수십 초 이상)에서 벽 온도를 따른다고 본다.
            단열 팽창으로 두면 6.4 → 0.1 MPa 감압에서 He가 100 K 아래로 떨어져 물성 범위를 벗어난다.
@@ -88,15 +89,21 @@ class StagnantVolume(Component):
     def enthalpy_cells(self, t, y, context):
         return np.array([self.h_s(t, y, context)])
 
+    def boundary_energy_flux(self, y, context, *, reference_enthalpy=0.0):
+        """Enthalpy flux into the stagnant volume relative to the given enthalpy."""
+        m = float(context.get(y, self._pk("m_dot")))
+        h_in = float(context.get(y, self._pk("h_instream"))) - reference_enthalpy
+        h_out = float(context.get(y, self._pk("h_outflow"))) - reference_enthalpy
+        return m * float(flow.smooth_upwind(m, h_in, h_out, 1e-6 * self.m_scale))
+
     def wall_heat(self, t, y, context):
         """벽이 He에 준 열 [W] (보존 진단 경계 항, 계통 밖 구조체).
 
-        Q_w = s⁺(ṁ)(h_s − h_in) + M dh_s/dt − V ṗ_sys.
+        Q_w = −ṁ(h* − h_s) + M dh_s/dt − V ṗ_sys.
         For mixtures at fixed T_s, both h_s and density change with composition.
         Species rates come from the same source balance as the composition DAE.
         """
         m = float(context.get(y, self._pk("m_dot")))
-        inflow = float(flow.smooth_positive(m, 1e-6 * self.m_scale))
         p_sys = float(context.get(y, self.p_sys_key))
         h = self.h_s(t, y, context)
         he = self.properties
@@ -111,8 +118,8 @@ class StagnantVolume(Component):
             cp_dot = float((he.cp_i - he.he.cp_const) @ wd)
             enthalpy_rate = rho * self.V * cp_dot * (self._T(t) - he.T_ref)
         p_dot = (m / self.V - composition_density_rate) / rho_p
-        return (inflow * (h - float(context.get(y, self._pk("h_instream"))))
-                + enthalpy_rate - self.V * p_dot)
+        transport = self.boundary_energy_flux(y, context, reference_enthalpy=h)
+        return -transport + enthalpy_rate - self.V * p_dot
 
     def outputs(self, t, y, context):
         return {self.key("mass_kg"): float(self.helium_inventory(t, y, context)[0]),

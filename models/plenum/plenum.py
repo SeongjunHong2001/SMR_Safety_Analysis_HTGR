@@ -7,6 +7,9 @@ residual (팀 보고서 [2] 파트 B §3.2, docs/model.md)
     에너지 ρVḣ − Vṗ_sys + Σ_i s⁺(ṁ_i)(h − h_instream,i) − Q = 0      (s⁺: 매끄러운 유입량 max(ṁ, 0))
     포트 i (2개): p_port,i − [p + ρ g (z_ref − z_i)] = 0,  h_outflow,i − h = 0
     포트의 나머지 2개 식(압력 같음, 유입 stream)은 StreamJunction이 준다.
+병렬 노심에 연결된 포트는 각 유로의 경계면 엔탈피 유속을 합산해 사용한다.
+순유량이 0이어도 유로별 정류와 역류가 공존하면 엔탈피가 이동할 수 있다.
+정체 공간과 연결된 포트는 정체 공간의 벽 열수지와 같은 엔탈피 유속을 반대 부호로 사용한다.
 지정 하부 플레넘 (owns_p_sys=True)
     전역 ``p_sys``를 differential·owner ``primary_loop``로 한 번만 등록하고, 국부 기준식 R_p_ref = p − p_sys = 0을 더한다.
     정상 초기화용 인스턴스(steady_pressure_closure 지정)는 자기 질량식을 p_sys − p_sys,0 = 0으로 바꾼다
@@ -46,6 +49,7 @@ class Plenum(Component):
         if self.steady_pressure_closure is not None and steady_inventory_closure is not None:
             raise ValueError("give one steady closure (pressure or inventory)")
         self.heat_rate = heat_rate
+        self._port_energy_flows = {}
         self.port_aliases = dict(port_aliases or {})
         self.mass_source = None      # f(t, y, context) → kg/s, 이 플레넘 엔탈피로 들어오는 질량 (흑연–증기 반응 탄소)      # 예: {'inlet': 'J05', 'outlet': 'J06_J08'} (주 연결 별칭)
         self.eps_mdot_rel = float(eps_mdot_rel)
@@ -93,6 +97,13 @@ class Plenum(Component):
         """포트 라벨(예: 'to_core')로 FluidStreamPort를 찾는다."""
         label = label if label in self.port_labels else self.port_aliases.get(label, label)
         return self.ports()[self.port_name(self.port_labels.index(label))]
+
+    def set_port_energy_flow(self, label, flux, dependencies):
+        """Set the flux into an aggregate port relative to the plenum enthalpy."""
+        index = self.port_labels.index(label)
+        if index in self._port_energy_flows or not callable(flux):
+            raise ValueError(f"Invalid or duplicate energy flow for {self.name}.{label}")
+        self._port_energy_flows[index] = flux, tuple(dependencies)
 
     def _pk(self, i, field):
         return self.key(f"{self.port_name(i)}.{field}")
@@ -143,7 +154,11 @@ class Plenum(Component):
             if self.mass_source is not None:
                 mass -= float(self.mass_source(t, y, context))
         inflow = np.asarray(flow.smooth_positive(m, self.m_eps), dtype=float)
-        energy = rho * self.V * h_dot - self.V * p_sys_dot + float(np.dot(inflow, h - h_in)) - q
+        transport = float(np.dot(inflow, h - h_in))
+        for i, (flux, _) in self._port_energy_flows.items():
+            # Replace this port's advection in the enthalpy form of the storage equation.
+            transport -= flux(y, context, h) + inflow[i] * (h - h_in[i])
+        energy = rho * self.V * h_dot - self.V * p_sys_dot + transport - q
         parts = [mass, energy]
         if self.owns_p_sys:
             parts.append(p - p_sys)
@@ -175,6 +190,15 @@ class Plenum(Component):
             scales.append(1.0e3)
         scales += [1.0e3, cp * 100.0] * self.n_ports
         return np.asarray(scales, dtype=float)
+
+    def jacobian_dependencies(self):
+        keys = [self.key("h_he")]
+        for i in range(self.n_ports):
+            if i in self._port_energy_flows:
+                keys.extend(self._port_energy_flows[i][1])
+            else:
+                keys.extend((self._pk(i, "m_dot"), self._pk(i, "h_instream")))
+        return {self.key("energy"): keys}
 
     # ------------------------------------------------------- 재고량·출력
     def helium_volumes(self):

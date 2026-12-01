@@ -50,6 +50,64 @@ def test_opaque_connection_cannot_bypass_port_ownership_check():
         SystemAssembly([], connections=[lambda y, registry: np.empty(0)])
 
 
+def test_assembly_reuses_validated_stream_junction(monkeypatch):
+    class HalfEndpoint(Endpoint):
+        def residual(self, t, y, ydot, context):
+            return np.zeros(2)
+
+    a, b = HalfEndpoint("a"), HalfEndpoint("b")
+    junction = StreamJunction("loop", (a.port, b.port), 1e-6, 1, 1, 1)
+    system = SystemAssembly([a, b], connections=[junction])
+    state = np.array([1., -2., 4., 5., 1., 2., 5., 4.])
+    expected = junction(state, system.registry)
+
+    def unexpected(*args):
+        raise AssertionError("port validation")
+
+    monkeypatch.setattr("system.connections.validate_stream_junction", unexpected)
+    np.testing.assert_array_equal(system.residual(0.0, state, np.zeros(8))[-4:], expected)
+    with pytest.raises(AssertionError, match="port validation"):
+        junction(state, system.registry)
+
+
+def test_cached_metadata_keeps_trial_checks_and_handles_dynamic_scales():
+    class Block(Component):
+        def __init__(self, name):
+            self.name = name
+            self.values = [0.0]
+            self.scale = 1.0
+            self.scale_calls = 0
+
+        def register(self, registry):
+            registry.register(self.name, kind="algebraic", initial=1.0, unit="1")
+
+        def residual(self, t, y, ydot, context):
+            return self.values
+
+        def residual_scales(self):
+            self.scale_calls += 1
+            return [self.scale]
+
+    a, b = Block("a"), Block("b")
+    system = SystemAssembly([a, b], cache_residual_metadata=True)
+    _, ids, scales = system.residual_details(0, [1, 1], [0, 0])
+    scales[0] = 9.0
+    assert system.residual_scales().tolist() == [1.0, 1.0]
+    assert ids == ("a[0].R[0]", "b[1].R[0]") and a.scale_calls == b.scale_calls == 1
+
+    a.values = [np.nan]
+    with pytest.raises(FloatingPointError, match="Non-finite residual"):
+        system.residual(0, [1, 1], [0, 0])
+    a.values, b.values = [], [0.0, 0.0]
+    with pytest.raises(ValueError, match="residual length changed"):
+        system.residual(0, [1, 1], [0, 0])
+
+    a.values, b.values = [0.0], [0.0]
+    system.trial_hooks.append(lambda t, y, ctx: setattr(a, "scale", float(y[0])))
+    assert system.residual_scales(y=[2., 1.]).tolist() == [2.0, 1.0]
+    assert system.residual_scales(y=[3., 1.]).tolist() == [3.0, 1.0]
+
+
 def test_preflight_rejects_square_but_rank_deficient_system():
     class Dependent(Component):
         def register(self, registry):

@@ -3,7 +3,7 @@ import pytest
 from scipy import sparse
 
 from solvers import DASSL
-from solvers.jacobian import finite_difference_jacobian
+from solvers.jacobian import finite_difference_jacobian, prepare_sparsity
 from solvers.linear_solver import LinearSolveFailure, solve_linear
 from solvers.newton import newton_solve
 
@@ -83,3 +83,41 @@ def test_sparse_pattern_input_is_not_modified():
     assert pattern.nnz == before[3]
     assert np.array_equal(pattern.data, before[0]) and np.array_equal(pattern.indices, before[1])
     assert np.array_equal(pattern.indptr, before[2])
+
+
+def test_prepared_coloring_reuses_base_and_is_independent_of_input_and_output():
+    pattern = sparse.eye(2, format="csc")
+    coloring = prepare_sparsity(pattern)
+    assert prepare_sparsity(coloring) is coloring
+    pattern.data[:] = 0.0
+    trials = []
+    buffer = np.zeros(2)
+
+    def residual(x):
+        trials.append(x.copy())
+        if x[0] > 0.0:
+            raise FloatingPointError("outside domain")
+        buffer[:] = [2 * x[0], 3 * x[1]]
+        return buffer
+
+    jac = finite_difference_jacobian(residual, np.zeros(2), sparsity=coloring, base_residual=buffer)
+    np.testing.assert_array_equal(jac.toarray(), np.diag([2.0, 3.0]))
+    assert all(np.any(x) for x in trials)
+    jac.indices[:] = 0
+    again = finite_difference_jacobian(residual, np.zeros(2), sparsity=coloring, base_residual=[0.0, 0.0])
+    np.testing.assert_array_equal(again.toarray(), np.diag([2.0, 3.0]))
+
+
+def test_newton_reuses_accepted_residual_with_a_shared_output_buffer():
+    buffer = np.zeros(2)
+    trials = []
+
+    def residual(x):
+        trials.append(x.copy())
+        buffer[:] = [x[0] ** 2 - 4.0, 2.0 * x[1] - 2.0]
+        return buffer
+
+    result = newton_solve(residual, [3.0, 0.0], jacobian_sparsity=sparse.eye(2, format="csc"))
+    np.testing.assert_allclose(result.x, [2.0, 1.0])
+    assert sum(np.array_equal(trial, [3.0, 0.0]) for trial in trials) == 1
+    assert len(trials) == 1 + 2 * result.iterations

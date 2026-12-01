@@ -129,7 +129,7 @@ component,variable,proposed_name,unit,kind_tentative,dimension,location,shape,in
 밸브,중력 보정 전후 유효 차압,dp_valve_eff,Pa,Derived,,,밸브 v,,D 7,부호 점검,1차,,Δp_eff,p_in−p_out−Δp_grav,models/valve/valve.py :: Valve.target,129,no,,implemented; selected-mode code verification; data validation separate
 밸브,밸브 형상 압력손실,dp_valve_loss,Pa,Derived,,,밸브 v,,"D 6-7,13",계산값,1차,,Δp_valve,정·역류 방향별 유량 제곱 부호 처리,,130,,,
 밸브,체크·격리밸브 개폐시간,tau_valve_closure,s,Parameter,,,밸브 v,,"D 6,15",실데이터 미확보,사고,,τ_valve,트립 시나리오에서 시간 이력 필요,,131,,,
-밸브,안전방출밸브 개방 설정압력,p_psrv_set,Pa,Parameter,,,밸브 v,,"D 6,15; 기준설계 데이터표[1] 1_기준설계데이터!105 (R19)",PSID 설정압·계기 기준 확인 필요,확장,7180000,p_set,"압력 기준이 절대/게이지인지 정의 기준설계 자료 대조: 안전릴리프 설정 7.07 MPa(g)+1%, 원자료의 절대압 환산 약 7.18 MPa(a). 재착좌 6.10 MPa의 압력 기준은 별도 확인.",,132,,,
+밸브,안전방출밸브 개방 설정압력,p_psrv_set,Pa,Parameter,,,밸브 v,,PSID Vol. 2 §5.2.1.5.5 및 DOE/HTGR-86-127 §6.1,절대압 확인,S2,7180000,p_set,PSID 해석의 개방점 7.18 MPa(a) (1041 psia).,,132,,,
 파단·방출,파단구 유효 면적,A_break,m²,External Input,,,파단별/시나리오,,"D 10-11,14",1차 비활성,확장,0,A_break,DCC에서 시나리오 입력; 유효 면적 정의,models/boundary/boundary.py :: BreakFlow / ideal_gas_mass_flux,133,no,,implemented; selected-mode code verification; data validation separate
 파단·방출,파단구 유량계수,C_d_break,1,Parameter,,,파단별,,"D 11,13-14",예비값,확장,0.85,C_d,파단 위치/형상별 시험근거 확인,models/boundary/boundary.py :: BreakFlow / ideal_gas_mass_flux,134,no,,implemented; selected-mode code verification; data validation separate
 파단·방출,파단구 외부/공동 배압,p_break_back,Pa,External Input,,,시간 함수,,"D 11,14",시나리오별,확장,,p_back,RPV 공동 압력과 heat sink 온도 혼동 금지,models/boundary/boundary.py :: BreakFlow / ideal_gas_mass_flux,135,no,,implemented; selected-mode code verification; data validation separate
@@ -455,7 +455,7 @@ RCCS-1·PSID,PSID 감압 전도냉각 RCCS 최대 열제거량,Q_dot_rccs_psid_d
 판정기준,RCCS 설계기술서 가압 LOFC RPV 온도요건,T_rpv_limit_pcc_rccs_ref,K,Parameter,,,스칼라,,기준설계 데이터표[1] 11_판정기준!5 (R23 §1.2.2),출처별 판정기준·팀 선택 필요,검산,700.15,"T_RPV,PCC,RCCS",427 °C 환산. NUREG-1338 기준 425 °C와 다른 문헌 요건.,,,no,,문헌 기준값·실계통 입력 미검증
 판정기준,RCCS 설계기술서 감압 LOFC RPV 온도요건,T_rpv_limit_dcc_rccs_ref,K,Parameter,,,스칼라,,기준설계 데이터표[1] 11_판정기준!6 (R23 §1.2.2),출처별 판정기준·팀 선택 필요,검산,755.15,"T_RPV,DCC,RCCS",482 °C 환산. NUREG-1338 기준 530 °C와 다른 문헌 요건.,,,no,,문헌 기준값·실계통 입력 미검증
 판정기준,금속 노심지지구조물 온도 판정한계,T_mcss_limit,K,Parameter,,,스칼라,,기준설계 데이터표[1] 11_판정기준!8 (R9),미확보,검산,,"T_MCSS,limit",NUREG-1338은 허용온도만 언급하며 수치 미확보. Alloy 800H 고온 허용응력 기준 조사 필요.,,,no,,문헌 기준값·실계통 입력 미검증
-밸브,안전릴리프밸브 재착좌 압력,p_psrv_reseat,Pa,Parameter,,,스칼라,,기준설계 데이터표[1] 1_기준설계데이터!105 (R19 §5.2.4.4.4),압력 기준 미확보,확장,,p_reseat,원자료 6.10 MPa. 절대압/게이지압 기준이 불명확하므로 SI 절대압 기준값은 비워 둔다.,,,no,,문헌 기준값·실계통 입력 미검증
+밸브,안전릴리프밸브 재착좌 압력,p_psrv_reseat,Pa,Parameter,,,스칼라,,PSID Vol. 2 §5.2.1.5.5 및 DOE/HTGR-86-127 §2.3.1,절대압 확인,S2,6100000,p_reseat,PSID 해석의 재착좌점 6.10 MPa(a) (885 psia).,,,no,,문헌 설계값
 SCS·검증,SCS 가압 설계점 헬륨 입구 온도,T_scs_he_inlet_ref,K,Parameter,,,스칼라,,기준설계 데이터표[1] 1_기준설계데이터!111 (R19 Table 5.4-7),원문 확인·모델 적용 검토,검산,892.15,"T_He,in",619 °C 환산. SCS 기동 직후의 시간별 상태와 구분.,,,no,,문헌 기준값·실계통 입력 미검증
 SCS·검증,SCS 가압 설계점 헬륨 출구 온도,T_scs_he_outlet_ref,K,Parameter,,,스칼라,,기준설계 데이터표[1] 1_기준설계데이터!111 (R19 Table 5.4-7),원문 확인·모델 적용 검토,검산,497.15,"T_He,out",224 °C 환산. 실제 과도 출구온도는 열수지로 계산.,,,no,,문헌 기준값·실계통 입력 미검증
 SCS·검증,SCS 가압 설계점 냉각수 출구 온도,T_scs_w_outlet_ref,K,Parameter,,,스칼라,,기준설계 데이터표[1] 1_기준설계데이터!111 (R19 Table 5.4-7),원문 확인·모델 적용 검토,검산,505.15,"T_w,out",232 °C 환산. 압력 4.83 MPa의 물성·상태와 함께 검산.,,,no,,문헌 기준값·실계통 입력 미검증

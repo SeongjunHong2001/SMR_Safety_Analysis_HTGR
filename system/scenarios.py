@@ -51,6 +51,14 @@ def scenario_status_reason(data, filename):
     return ''
 
 
+def terminal_file_list(value, key):
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list) or any(not isinstance(path, str) or not path.strip() for path in value):
+        raise ValueError(f'{key} must be a path or a list of paths')
+    return value
+
+
 @dataclass(frozen=True)
 class ScenarioEntry:
     filename: str
@@ -77,14 +85,17 @@ def discover_scenarios(config_dir=None):
             if not isinstance(data, dict):
                 raise ValueError('YAML top level must be a mapping')
             reason = scenario_status_reason(data, filename)
+            method = (data.get('solution') or {}).get('method') if not reason else None
+            terminal = data.get('terminal') or {}
             if reason:
                 pass
-            elif (data.get('solution') or {}).get('method') == 'transient':
-                # 과도 대표 사례는 메뉴가 아니라 system/transient.py 실행기로 돈다 (시험 전용 합성 입력 필요)
+            elif not isinstance(terminal, dict) or not isinstance(terminal.get('calibration_files', {}), dict):
+                raise ValueError('terminal and terminal.calibration_files must be mappings')
+            elif method == 'transient' and 'assumption_files' not in terminal:
                 reason = (f"과도 대표 사례: python main.py --transient {Path(filename).with_suffix('').as_posix()} "
                           "--condition <조건> (docs/model.md 과도 모델 절)")
-            elif ((data.get('solution') or {}).get('method') not in {'solve_steady_state', 'steady_then_transient'} or
-                  ((data.get('solution') or {}).get('method') == 'solve_steady_state' and data.get('id') != 'S0')):
+            elif (method not in {'solve_steady_state', 'steady_then_transient', 'transient'} or
+                  (method == 'solve_steady_state' and data.get('id') != 'S0')):
                 reason = '현재 실행기가 지원하지 않는 시나리오 종류·풀이 방법'
             else:
                 conditions = data.get('conditions')
@@ -95,9 +106,7 @@ def discover_scenarios(config_dir=None):
                 default = data.get('default_condition')
                 if default is not None and default not in conditions:
                     raise ValueError('default_condition is not present in conditions')
-                terminal = data.get('terminal') or {}
-                if not isinstance(terminal, dict) or not isinstance(terminal.get('calibration_files', {}), dict):
-                    raise ValueError('terminal.calibration_files must be a mapping')
+                terminal_file_list(terminal.get('assumption_files', []), 'terminal.assumption_files')
         except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError) as exc:
             reason = f'입력 오류: {exc}'
             if not isinstance(data, dict):

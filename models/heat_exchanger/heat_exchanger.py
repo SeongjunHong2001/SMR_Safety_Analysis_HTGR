@@ -119,6 +119,14 @@ class HeatExchanger(Component):
     def residual_scales(self):
         return np.concatenate(self._metadata("residual_scales"))
 
+    def jacobian_dependencies(self):
+        dependencies = {}
+        for part in (self.helium_side, self.coupling):
+            declare = getattr(part, "jacobian_dependencies", None)
+            if declare is not None:
+                dependencies.update(declare())
+        return dependencies
+
     def _metadata(self, method):
         result = []
         sources = list(self._parts()) + ([self.coupling] if self._stateful_coupling() else [])

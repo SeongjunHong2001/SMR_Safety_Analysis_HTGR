@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from solvers import DASSL
+from solvers import DASSL, IntegrationFailure
 from solvers.newton import newton_solve
 from system.progress import IntegrationProgress, ProgressOptions, load_progress_options
 
@@ -68,6 +68,18 @@ def test_step_count_continues_across_actual_solver_restarts():
         offset += len(result.orders)
     periodic = [line for line in logs if '] step=' in line]
     assert [int(line.split('step=')[1].split()[0]) for line in periodic] == list(range(4, offset + 1, 4))
+
+
+def test_newton_failure_logs_the_largest_scaled_residual_equation():
+    def residual(t, y, yp):
+        return np.array([10 * t + y[0], t])
+
+    logs = []
+    progress = IntegrationProgress(logs.append, ProgressOptions(1), residual_ids=('large_raw', 'large_scaled'))
+    solver = DASSL(method='BackwardEuler', dt=.1, residual_scale=[100, 1])
+    with pytest.raises(IntegrationFailure, match='Backward Euler step failed'):
+        solver.solve(residual, t_span=(0., .1), y0=[0., 0.], ydot0=[0., 0.], progress=progress)
+    assert logs[-1].endswith('equation=large_scaled')
 
 
 @pytest.mark.parametrize('steps', [-1, 0, True, 1.0, '5', None, float('nan'), float('inf')])

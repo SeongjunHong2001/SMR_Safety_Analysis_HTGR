@@ -196,7 +196,7 @@ boundaries:
     mode: fixed_temperature_liquid_water
     phase_change: false
     water_temperature_K: 466.15          # [제안] 급수 온도 193 °C (R19 Table 5.1-1). SG 냉단의 물 온도. 확인 필요
-    water_mass_kg: 5000                  # [원문] 2차측 물 재고 ≈ 5.0 t (보고서 §3.2, R21). 온도 일정이라 정상상태에는 쓰이지 않음
+    water_mass_kg: 5000                  # 기존 SG-0 참고값. S2 격리 재고는 시나리오의 DOE/HTGR-86-028 값 사용.
     overall_U_W_m2K: null                # S0 system_loop 정상해에서 보정 (He 출구가 아래 정격 온도가 되도록)
     overall_U_estimate_W_m2K: 421.5      # [계산] UA = 352.2 MW / LMTD 207.87 K = 1.694 MW/K, ÷ 4020 m²
                                          #   LMTD: He 686 → 255 °C, 물 193 °C 일정
@@ -285,8 +285,8 @@ reference:
     rccs_ambient_temperature_K: 294.15           # 21 °C
     rpv_wall_temperature_K: {inner: 495.15, outer: 489.15}   # 222 / 216 °C, 정상운전 (R19 Table 5.5-1)
     rpv_design_pressure_Pa: 7180000              # 7.07 MPa(g) = 7.18 MPa(a), 설계온도 288 °C
-    relief_setpoint_Pa: 7180000                  # 7.07 MPa(g) + 1 %
-    relief_reseat_Pa: 6100000                    # [원문] 6.10 MPa. 절대/게이지 기준 불명 (변수표 p_psrv_reseat은 비워 둠)
+    relief_setpoint_Pa: 7180000                  # PSID Vol. 2 §5.2.1.5.5: 1041 psia
+    relief_reseat_Pa: 6100000                    # PSID Vol. 2 §5.2.1.5.5: 885 psia
 
   # 25 % 부분부하 (R19 Table 5.1-2)
   partial_load_25pct_R19:
