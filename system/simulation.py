@@ -135,7 +135,7 @@ def residual_pattern(residual, t, y, ydot, *, scale=None, perturb=PATTERN_PERTUR
     return pattern
 
 
-def jacobian_pattern(system, t, y, ydot):
+def jacobian_pattern(system, t, y, ydot, *, probe_zero_flow=False):
     """Use the builder's structural pattern if it declares one; otherwise the sampled pattern.
 
     A sampled derivative can miss couplings at equal temperatures/zero flow; residual_pattern therefore
@@ -145,7 +145,31 @@ def jacobian_pattern(system, t, y, ydot):
     """
     if system.jacobian_sparsity is not None:
         return system.jacobian_sparsity.copy()
-    return residual_pattern(system.residual, t, y, ydot, scale=system.registry.scale_vector())
+    pattern = residual_pattern(system.residual, t, y, ydot, scale=system.registry.scale_vector())
+    if probe_zero_flow:
+        # The high-flow probes see only the upstream stencil where the tanh
+        # weight saturates. The zero-flow probe reveals both sides for reversal.
+        scales = system.registry.scale_vector()
+        y_low = y.copy()
+        for name in system.registry.names:
+            spec = system.registry.spec(name)
+            if spec.unit == "kg/s":
+                y_low[spec.indices] = 0.0
+        low = finite_difference_jacobian(lambda z: system.residual(t, z * scales, ydot),
+                                         y_low / scales, step_scales=1.0)
+        pattern |= low != 0
+    declared = {}
+    for component in system.components:
+        dependencies = getattr(component, "jacobian_dependencies", None)
+        if dependencies is not None:
+            declared.update(dependencies())
+    if not declared:
+        return pattern
+    rows = {name: i for i, name in enumerate(system.residual_ids(t, y, ydot))}
+    for name, keys in declared.items():
+        for key in keys:
+            pattern[rows[name], system.registry.spec(key).indices] = True
+    return pattern
 
 
 def scaled_norm(system, t, y, ydot):

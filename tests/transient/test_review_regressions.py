@@ -69,8 +69,8 @@ def test_multiple_triggers_fire_in_crossing_order_with_delay(monkeypatch):
 
 def _report(limits, values):
     return NS(built=NS(inputs=NS(condition={"acceptance": limits})),
-              result=NS(t=np.arange(len(values), dtype=float), y=np.asarray(values).reshape(-1, 1),
-                        balance={"mass_error_rel_max": 0., "energy_error_rel_end": 0.}),
+              result=transient.TransientResult(np.arange(len(values), dtype=float), np.asarray(values).reshape(-1, 1),
+                                                [], [], {"mass_error_rel_max": 0., "energy_error_rel_max": 0.}, 0., 0),
               ranges={"all_within": True})
 
 
@@ -229,3 +229,77 @@ def test_device_transient_results_keep_the_verdict_and_event_kind(capsys):
     assert "PASS" in output and "FAIL" not in output
     assert "main_circulator.trip" in output and "700" in output and "690" in output
     assert "무외란 유지 계산" not in output
+
+
+def test_terminal_event_fires_after_integration_and_cascades(monkeypatch):
+    from system.signals import Step
+
+    reg = StateRegistry()
+    reg.register("x", kind="differential", unit="-", initial=0., scale=1.)
+    reg.register("rate", kind="algebraic", unit="1/s", initial=0., scale=1.)
+    source = Step(.15, 0., 1.)
+    calls = []
+
+    def residual(t, y, yp):
+        rate = 2. if calls else source(t)
+        return np.array([yp[0] - y[1], y[1] - rate])
+
+    def action(t):
+        calls.append(t)
+
+    system = NS(registry=reg, residual=residual, residual_scales=lambda: np.ones(2),
+                outputs=lambda t, y: {"rate": y[1]})
+    built = NS(system=system, actions={"stop": action, "cascade": lambda t: None},
+               breakpoints=lambda lo, hi: tuple(t for t in source.breakpoints if lo < t < hi))
+    monkeypatch.setattr(transient.conservation, "transient_balance", lambda *a, **kw: {})
+    scheduled = transient.Event("terminal", "stop", time_s=.1, delay_s=.2, required=True)
+    cascade = transient.Event("cascade", "cascade", trigger={"output": "rate", "above": 1.5})
+    result = transient.integrate(built, reg.initial_state(),
+                                 transient.TransientSettings(.3, .01, 1e-4, 1e-4, .2),
+                                 [scheduled, cascade], pattern=np.ones((2, 2), bool), log=lambda *a: None)
+    np.testing.assert_allclose(result.y[result.t == .15], [[0., 1.]], atol=1e-10)
+    np.testing.assert_allclose(result.y[-1], [.15, 2.], atol=1e-9)
+    assert calls == [.3] and scheduled.fired_at == cascade.detected_at == cascade.fired_at == .3
+
+
+def test_invalid_threshold_and_duplicate_event_rejected():
+    built = NS(actions={"trip": None})
+    event = {"name": "trip", "action": "trip", "trigger": {"output": "flow", "below": np.nan}}
+    with pytest.raises(ValueError, match="trigger threshold must be finite"):
+        transient.parse_events(NS(condition={"events": [event]}), built)
+    event["trigger"]["below"] = 0.
+    with pytest.raises(ValueError, match="nonempty and unique"):
+        transient.parse_events(NS(condition={"events": [event, event]}), built)
+
+
+def test_verdict_checks_peak_energy_species_and_required_event(monkeypatch):
+    monkeypatch.setattr(transient, "summary", lambda *a: {})
+    report = _report({}, [600., 600.])
+    report.result.balance.update(energy_error_rel_max=.1, energy_error_rel_end=0., species_error_rel_max=.02)
+    event = transient.Event("scram", "scram", required=True)
+    report.result.events.append(event)
+    verdict = transient.judge(report)
+    assert not verdict["pass"] and not verdict["events_pass"]
+    assert not verdict["conservation"]["energy_error_rel_max"]["pass"]
+    assert not verdict["conservation"]["species_error_rel_max"]["pass"]
+    report.result.balance.update(energy_error_rel_max=0., species_error_rel_max=0.)
+    event.fired_at = 1.
+    assert transient.judge(report)["pass"]
+
+
+def test_break_and_check_valve_sparsity_keeps_dormant_dependencies(monkeypatch):
+    inputs = load_inputs("transient_cases", "break_depressurization", assumptions=[
+        "config/assumptions/mhtgr350_literature_estimates.yaml", "config/calibration/s0_pressure_loss_K.yaml",
+    ])
+    built = build_system(inputs)
+    system = built.system
+    reg = system.registry
+    monkeypatch.setattr(simulation, "residual_pattern", lambda *a, **kw: np.eye(reg.size, dtype=bool))
+    pattern = simulation.jacobian_pattern(system, 0., reg.initial_state(), np.zeros(reg.size))
+    brk = next(comp for comp in system.components if comp.name == "break")
+    valve = built.parts["mc_inlet_mlsv_valve"]
+    ids = system.residual_ids()
+    assert pattern[ids.index("break.discharge"), reg.spec(brk.port.p).indices].all()
+    assert pattern[ids.index("break.discharge"), reg.spec(brk.port.h_outflow).indices].all()
+    for port in valve.ports().values():
+        assert pattern[ids.index(valve.key("stroke")), reg.spec(port.p).indices].all()

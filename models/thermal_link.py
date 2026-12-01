@@ -28,9 +28,10 @@ class ThermalLink:
         to_a, to_b = self.transfer(t, y, context)
         a = np.asarray(to_a, dtype=float).copy()
         b = np.asarray(to_b, dtype=float).copy()
-        if (a.ndim != 1 or b.ndim != 1 or not a.size or not b.size
-                or not np.isfinite(a).all() or not np.isfinite(b).all()):
-            raise ValueError(f"{self.name}: heat rates must be nonempty finite 1-D W arrays")
+        if a.ndim != 1 or b.ndim != 1 or not a.size or not b.size:
+            raise ValueError(f"{self.name}: heat rates must be nonempty 1-D W arrays")
+        if not np.isfinite(a).all() or not np.isfinite(b).all():
+            raise FloatingPointError(f"{self.name}: heat rates contain non-finite values")
         if not np.isclose(a.sum(), -b.sum(), rtol=1e-10, atol=1e-9):
             raise ValueError(f"{self.name}: heat transfer is not conservative")
         a.setflags(write=False)

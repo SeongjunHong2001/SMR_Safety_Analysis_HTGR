@@ -2,17 +2,17 @@
 
 시나리오는 **초기 운전조건**, **시간에 따른 입력 변화**, **계산 종료 시각**을 함께 정의한다.
 초기값은 `conditions`, 이후의 변화는 `inputs`, 풀이 방법과 시간 설정은 `solution`에 둔다.
-예를 들어 400초에 출력을 낮출 때도 초기 출력은 정격값으로 남겨야 변경 전 정상상태와 변경 후 응답을 비교할 수 있다.
+예를 들어 400초에 유량을 낮추려면 초기 유량은 정격값으로 두고 시간표에 변경 시각과 목표값을 적는다.
 
 ## 1. 기준 시나리오 복사
 
 프로젝트 최상위의 PowerShell에서 다음 명령으로 예제를 복사한다.
 
 ```powershell
-Copy-Item config/scenarios/power_table_linear.yaml config/scenarios/power_drop.yaml
+Copy-Item config/scenarios/flow_table_linear.yaml config/scenarios/flow_reduction.yaml
 ```
 
-새 파일은 터미널 목록에 `power_drop.yaml`로 표시된다. YAML의 `name`을 바꿔도 목록의 이름은 파일명을 따른다.
+새 파일은 터미널 목록에 `flow_reduction.yaml`로 표시된다. YAML의 `name`을 바꿔도 목록의 이름은 파일명을 따른다.
 이 예제는 `system_loop` 조건이며 `conditions.system_loop` 안의 다음 초기값을 유지한다.
 
 | 항목 | 초기값 |
@@ -22,24 +22,24 @@ Copy-Item config/scenarios/power_table_linear.yaml config/scenarios/power_drop.y
 
 다른 초기조건을 사용하려면 이 값과 아래 시간 표의 첫 값을 함께 맞춰야 한다.
 
-## 2. 출력 변화와 계산 시간 지정
+## 2. 유량 변화와 계산 시간 지정
 
 복사한 파일의 **기존 `inputs` 블록 전체를 다음으로 교체**한다. `inputs`를 하나 더 추가하지 않는다.
 
 ```yaml
 inputs:
-  core.power:
-    unit: W
+  main_circulator.mass_flow:
+    unit: kg/s
     interpolation: linear
     data:
-      - [0, 350000000]
-      - [400, 350000000]
-      - [420, 280000000]
+      - [0, 157.1]
+      - [400, 157.1]
+      - [420, 141.39]
 ```
 
-각 줄은 `[시간(초), 출력(W)]`이다. 0–400초에는 350 MW를 유지하고 400–420초에 280 MW까지 직선으로 낮춘다.
-따라서 410초의 지정 출력은 315 MW다. 420초 이후에는 마지막 값인 280 MW를 유지한다.
-여기서 정하는 것은 출력 이력이며 온도·압력은 이 입력에 대한 계산 결과다.
+각 줄은 `[시간(초), 유량(kg/s)]`이다. 0–400초에는 157.1 kg/s를 유지하고 400–420초에 141.39 kg/s까지 직선으로 낮춘다.
+410초의 지정 유량은 149.245 kg/s다. 420초 이후에는 마지막 값인 141.39 kg/s를 유지한다.
+온도와 압력은 지정 유량에 대한 계산 결과다.
 
 복사한 파일의 `solution`에서는 다음 값만 확인한다. 나머지 허용오차와 수치 판정 설정은 유지한다.
 
@@ -63,7 +63,7 @@ inputs:
 | `previous` | 이전 값을 유지하다 420초에 즉시 감소 | 420초 |
 
 같은 표에서 `previous`로 바꾸면 유지 종료 시각도 420초로 맞춰야 한다.
-**400초에 즉시 낮추려면** `previous`와 `[0, 350000000]`, `[400, 280000000]` 두 점을 사용하고 유지 종료 시각을 400초로 둔다.
+**400초에 즉시 낮추려면** `previous`와 `[0, 157.1]`, `[400, 141.39]` 두 점을 사용하고 유지 종료 시각을 400초로 둔다.
 
 출력은 `core.power`·`W`, 유량은 `main_circulator.mass_flow`·`kg/s`로 작성한다. 유량 입력은 폐루프 `system_loop`에서만 지원한다.
 유량 변화 예제는 `flow_table_linear.yaml`에 있다. 이 `inputs` 형식은 이력을 직접 지정한다.
@@ -79,7 +79,7 @@ inputs:
 터미널에서 새 파일을 선택한다. 메뉴 없이 실행하려면 다음 명령을 사용한다.
 
 ```text
-python main.py --scenario power_drop.yaml --condition system_loop --output-dir output/results/power_drop
+python main.py --scenario flow_reduction.yaml --condition system_loop --calibration config/calibration/s0_pressure_loss_K.yaml --output-dir output/results/flow_reduction
 ```
 
 형상·초기조건이 같은 보정 파일은 `--calibration <파일>`로 적용한다. 터미널에서는 적용 여부를 묻는다.
@@ -115,20 +115,19 @@ python main.py --scenario power_drop.yaml --condition system_loop --output-dir o
 
 이전 계산은 주 메뉴 **[3] 저장된 결과 조회·변수 검색·그래프**에서 연다.
 지정 입력과 장치 응답을 함께 보려면 `*_outputs.csv`, 계산 변수 자체를 찾으려면 `*_states.csv`를 선택한다.
-`*_meta.json`에는 단위·입력·검사 결과·저장 이력의 극값이 있고, 메뉴에서 실행한 명령·종료 상태는 `execution.json`에 있다.
+`*_meta.json`에는 단위·입력·검사 결과와 판정에 사용한 극값이 있다. 메뉴에서 실행한 명령과 종료 상태는 `execution.json`에 있다.
 폐루프의 공통 압력은 `*_states.csv`의 `p_sys`, 순환기 승압은 `*_outputs.csv`의 `main_circulator.pressure_rise`로 확인한다.
 
-출력 감소 예제는 다음 순서로 읽는다.
+유량 감소 예제는 다음 순서로 읽는다.
 
-1. `control.Q_core_W`가 지정한 시각과 값으로 바뀌는지 확인한다. 유량 입력 표를 사용한 사례에서는 `control.m_dot_kg_s`도 확인한다.
+1. `control.m_dot_kg_s`가 지정한 시각과 값으로 바뀌는지 확인한다. 출력 이력을 함께 지정한 경우에는 `control.Q_core_W`도 확인한다.
 2. 변경 전의 온도·압력이 거의 일정한지 본다. 이때부터 큰 변화가 있으면 입력 변화와 별개로 초기상태를 확인한다.
 3. `core.solid.T_fuel_max`, `rpv.T_max` 등을 같은 시간축에서 비교한다. 반응 시작 시각과 최종값·최솟값·최댓값을 함께 본다.
 
-출력 감소 시험에서는 최고온도가 변경 전 초기값일 수도 있다. 최고온도 하나만 비교하면 이후의 냉각 차이를 놓칠 수 있다.
+유량이나 출력을 바꾸는 시험에서는 최고온도가 변경 전 초기값일 수도 있다. 최고온도 하나만 비교하면 이후의 냉각 차이를 놓칠 수 있다.
 온도는 고체에 저장된 열의 영향도 받으므로 출력 감소 비율과 온도 감소 비율이 같다고 가정하지 않는다.
 
-`comparison`은 참고값과의 비교, `acceptance`는 온도 등에 정한 상한이다. 과도 계산은 전체 저장 이력의 최댓값과 상한을 비교한다.
-`numerical_acceptance`는 초기상태·질량·에너지 등 수치 검사를 담는다. 미수행 항목이 있는지도 확인한다.
+`comparison`은 참고값과의 비교, `acceptance`는 온도 등에 정한 상한이다. 메뉴와 `--scenario` 결과에서 `numerical_acceptance`는 초기상태와 질량·에너지 검사 결과를 담는다. 장치 사건 과도의 판정은 아래 `judgement` 항목을 확인한다.
 파일이 생성됐어도 검사가 실패할 수 있으며, 모든 수행 항목이 `PASS`여도 실제 장치와의 일치까지 검증된 것은 아니다.
 
 ## 입력 오류가 날 때
@@ -149,6 +148,16 @@ python main.py --scenario power_drop.yaml --condition system_loop --output-dir o
 ## 장치 사건과 물리 과도해석
 
 `config/scenarios/transient_cases.yaml`은 `solution.method: transient`를 사용하는 물리 모델 예제다.
+우선 세 조건의 사건 순서와 검산 내역은 [모델 안내](model.md#우선-검토-사례)에 있다.
+
+| 입력으로 구분할 사례 | 실행 조건 | 먼저 볼 출력 |
+| --- | --- | --- |
+| 파단을 동반한 감압 전도냉각 초기 응답 | `break_depressurization` | `p_sys`, `break.m_dot`, 트립·스크램 시각 |
+| 파단 경계가 없는 가압 전도냉각 초기 응답 | `natural_circulation` | `p_sys`, `main_circulator.m_dot`, `core.power.P_decay` |
+| 주순환기 트립에 의한 강제유량 감소·상실 | `circulator_trip` | `main_circulator.omega`, `main_circulator.m_dot`, 스크램 검출·동작 시각 |
+
+시간표로 지정한 유량 감소는 `flow_table_linear.yaml`과 `--scenario` 경로를 사용한다. 트립으로 계산한 유량은 `main_circulator.m_dot`에서 확인한다.
+
 `initial_condition: steady_state/system_loop`로 정상 초기조건을 지정하고 `overrides`에 모델·경계 신호를 둔다.
 `events`는 해당 조건 안에 작성하며, 지정 시각의 사건과 출력 임계값을 통과할 때의 사건을 지원한다.
 
@@ -164,7 +173,9 @@ conditions:
 ```
 
 이 예는 전체 입력 파일이 아니다. `transient_cases.yaml`의 풀이 설정과 필요한 장치 입력을 함께 사용한다.
-조건 사건은 `{name: scram, trigger: {output: main_circulator.m_dot, below: 125.0}, delay_s: 0.5, action: core.power.scram}`처럼 적는다.
+조건 사건은 `{name: scram, trigger: {output: main_circulator.m_dot, below: 125.0}, delay_s: 0.5, action: core.power.scram, required: true}`처럼 적는다.
+`delay_s`는 지정 시각 또는 조건 검출 시각부터의 지연이다. `required: true` 사건이 종료 시각까지 발생해야 판정을 통과한다.
+보호 임계값은 유한한 수로 쓰며 사건 이름은 한 조건에서 중복할 수 없다.
 스크램을 쓰려면 핵분열·붕괴열 분리 모델을 선택하고 점동특성·제어봉 입력을 제공해야 한다.
 보호 사건은 매 수용 스텝에서 검사하며, 교차 시각을 보간해 다시 적분한 뒤 사건을 적용한다.
 교차 시각의 정확도는 계산 간격과 허용오차에 영향을 받는다.
@@ -183,4 +194,10 @@ PI 제어, 물 유입 조성, SG-R, RCCS-1의 선택 키와 미확보 입력은 
 적용값과 남은 한계는 [문헌 추정 입력 안내](model.md#문헌-추정-입력-적용-2026-12-01)를 참고한다.
 
 `acceptance`에 등록되지 않은 계산량 이름이나 유한하지 않은 한계값을 쓰면 오류로 처리한다.
-최대값 판정과 범위 검사는 CSV 출력 간격과 관계없이 모든 수용 계산점을 사용한다.
+장치 과도에서는 초기 정상조건의 `acceptance`를 상속하지 않는다. 각 과도 조건에 RPV·컴팩트 온도 등의 평가 한계를 적는다.
+`conservation_acceptance`로 `mass_error_rel_max`, `energy_error_rel_max`, `species_error_rel_max`의 양의 한계를 조정할 수 있다.
+기본 한계는 각각 1e-4, 1e-3, 1e-3이다. 성분 수지는 조성 모델을 사용하거나 조건에서 명시적으로 요구할 때 판정한다.
+최대값 판정과 범위 검사는 CSV 출력 간격과 관계없이 수용 계산점과 불연속 시각 양쪽을 사용한다.
+`*_meta.json`의 `judgement`에서 `acceptance`, `conservation`, `required_events`, `range_pass`를 확인한다.
+`events`의 `detected_at`과 `fired_at`은 각각 보호 조건을 검출한 시각과 실제 동작 시각이다.
+`*_outputs.csv`에서 `core.solid.T_fuel_max`는 컴팩트 중심온도 추정값이며 압력용기 최고온도는 `rpv.T_max`다.

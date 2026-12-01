@@ -47,14 +47,14 @@ def coastdown_check(report):
             "note": "유량∝속도 상사 근사 해석해와 비교 (밀도·루프 저항 변화로 몇 % 차이 허용)"}
 
 
-def run(cases, out_dir, *, sensitivity=False, log=print):
+def run(cases, out_dir, *, sensitivity=False, assumptions=ASSUMPTIONS, log=print):
     out_dir.mkdir(parents=True, exist_ok=True)
     results = {}
     for case in cases:
         t0 = time.perf_counter()
         log(f"=== {case}")
         try:
-            rep = run_transient_scenario("transient_cases", case, assumptions=ASSUMPTIONS, output_dir=out_dir,
+            rep = run_transient_scenario("transient_cases", case, assumptions=assumptions, output_dir=out_dir,
                                          log=log)
         except Exception as exc:          # noqa: BLE001 — 실패도 요약에 기록
             results[case] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
@@ -62,7 +62,7 @@ def run(cases, out_dir, *, sensitivity=False, log=print):
             continue
         b = rep.built
         maxima = {}
-        for t, y in zip(rep.result.t[::max(1, len(rep.result.t) // 100)], rep.result.y[::max(1, len(rep.result.t) // 100)]):
+        for t, y in zip(rep.result.t, rep.result.y):
             for k, v in summary(b, t, y).items():
                 if isinstance(v, float) and math.isfinite(v):
                     maxima[k] = max(maxima.get(k, -math.inf), v)
@@ -73,7 +73,7 @@ def run(cases, out_dir, *, sensitivity=False, log=print):
                          "summary_initial": rep.summary_initial, "summary_final": rep.summary_final,
                          "maxima": {k: maxima[k] for k in ("fuel_temperature_max_K", "rpv_temperature_max_K",
                                                            "core_outlet_temperature_K", "p_sys_Pa") if k in maxima},
-                         "events": [dict(name=e.name, fired_at=e.fired_at, detected_at=e.detected_at)
+                         "events": [dict(name=e.name, fired_at=e.fired_at, detected_at=e.detected_at, required=e.required)
                                     for e in rep.result.events],
                          "range_checks": rep.ranges, "verification_status": rep.verification_status(),
                          # 파단 감압률의 등온·단열 한계 비교는 SG·노심 열교환이 지배하는 계통에서는 성립하지 않아 넣지 않는다
@@ -85,11 +85,12 @@ def run(cases, out_dir, *, sensitivity=False, log=print):
         log("=== sensitivity (power_change)")
         results["sensitivity_power_change"] = run_sensitivity(
             "transient_cases", "power_change", metrics=["core.power.n", "core.solid.T_fuel_max", "p_sys"],
-            times=[10.5, 30.0, 100.0], assumptions=ASSUMPTIONS, t_end=150.0, log=log)
+            times=[10.5, 30.0, 100.0], assumptions=assumptions, t_end=150.0, log=log)
     (out_dir / "summary.json").write_text(json.dumps(_jsonable(results), ensure_ascii=False, indent=2),
                                           encoding="utf-8")
-    lines = ["# 대표 과도 사례 요약 (코드 검증, 시험 전용 합성 입력 사용 — 자료 검증 아님)", "",
-             "| 사례 | 상태 | 스텝 | 재시작 | 판정 | 질량 오차 | 에너지 오차(끝) | 최고 연료 K | 최고 RPV K |",
+    lines = ["# 대표 과도 사례 요약 (코드 검증)", "",
+             f"적용 입력: {', '.join(map(str, assumptions))}", "",
+             "| 사례 | 상태 | 스텝 | 재시작 | 판정 | 질량 오차 | 에너지 오차(최대) | 최고 연료 K | 최고 RPV K |",
              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for case, r in results.items():
         if case.startswith("sensitivity"):
@@ -99,7 +100,7 @@ def run(cases, out_dir, *, sensitivity=False, log=print):
             continue
         c, mx = r["conservation"], r["maxima"]
         lines.append(f"| {case} | ok | {r['steps']} | {r['restarts']} | {'PASS' if r['judgement']['pass'] else 'FAIL'} "
-                     f"| {c['mass_error_rel_max']:.1e} | {c['energy_error_rel_end']:.1e} "
+                     f"| {c['mass_error_rel_max']:.1e} | {c['energy_error_rel_max']:.1e} "
                      f"| {mx.get('fuel_temperature_max_K', float('nan')):.1f} "
                      f"| {mx.get('rpv_temperature_max_K', float('nan')):.1f} |")
     (out_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -111,5 +112,8 @@ if __name__ == "__main__":
     ap.add_argument("cases", nargs="*", default=list(CASES))
     ap.add_argument("--sensitivity", action="store_true")
     ap.add_argument("--out", default=str(ROOT / "output" / "transient_cases"))
+    ap.add_argument("--assumptions", action="append", help="추정 입력 파일 (미지정 시 test_only)")
     a = ap.parse_args()
-    run(a.cases, Path(a.out), sensitivity=a.sensitivity)
+    assumptions = [*a.assumptions, ASSUMPTIONS[-1]] if a.assumptions else ASSUMPTIONS
+    report = run(a.cases, Path(a.out), sensitivity=a.sensitivity, assumptions=assumptions)
+    raise SystemExit(0 if all(report[case].get("judgement", {}).get("pass", False) for case in a.cases) else 3)

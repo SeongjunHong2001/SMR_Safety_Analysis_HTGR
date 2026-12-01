@@ -78,7 +78,7 @@ class DASSL:
 
     def solve(self, residual, *, t_span, y0, ydot0=None, differential_mask=None,
               jacobian=None, jacobian_sparsity=None, preflight=None, progress=None,
-              stop_condition=None) -> IntegrationResult:
+              stop_condition=None, sparsity_update=None) -> IntegrationResult:
         """시작 시각에서 종료 시각까지 순방향 또는 역방향으로 적분하고 수용된 해를 반환한다.
 
         differential_mask가 있으면 미분 상태를 고정하고 대수 상태와 미분 상태의
@@ -96,6 +96,8 @@ class DASSL:
         """
         if stop_condition is not None and not callable(stop_condition):
             raise TypeError("stop_condition must be callable")
+        if sparsity_update is not None and (not callable(sparsity_update) or jacobian_sparsity is None):
+            raise ValueError("sparsity_update requires a callback and an initial sparse pattern")
         t0, tf = (float(x) for x in t_span)
         if tf == t0 or not np.isfinite(tf - t0):
             raise ValueError("t_span must have distinct finite endpoints and a finite duration")
@@ -173,6 +175,7 @@ class DASSL:
             preflight(t0, y, yp, cj=1.0 / first_h)
 
         emit('started', t=t0, steps=0, rejected_steps=0)
+        last_sparsity_probe = -25
 
         while times[-1] != tf:
             t = times[-1]
@@ -191,6 +194,15 @@ class DASSL:
                 )
             except (NewtonFailure, FloatingPointError) as exc:
                 newton_failures += 1
+                if sparsity_update is not None and len(orders) - last_sparsity_probe >= 25:
+                    last_sparsity_probe = len(orders)
+                    updated = sparsity_update(t_new, y, derivatives[-1])
+                    if updated is not None:
+                        enlarged = pattern.maximum(sparse.csc_matrix(updated, dtype=bool))
+                        if enlarged.nnz > pattern.nnz:
+                            pattern = enlarged
+                            self._cache = None
+                            continue
                 failure = exc
                 ratio = 0.25
             else:
@@ -246,7 +258,7 @@ class DASSL:
                 ) from failure
             step = smaller_step
             same_order_steps = 0
-            if retries >= 2:
+            if failure is not None or retries >= 2:
                 order = max(1, order - 1)
 
         return IntegrationResult(
@@ -260,8 +272,15 @@ class DASSL:
                  slope, cj, previous):
         if not np.all(np.isfinite(prediction)) or not np.all(np.isfinite(slope)) or not np.isfinite(cj):
             raise FloatingPointError("Non-finite BDF predictor or coefficient")
+        options = self.newton_options
         if self.jacobian_reuse and jacobian is None and jacobian_sparsity is not None:
-            return self._correct_reuse(residual, jacobian_sparsity, t, prediction, slope, cj, previous)
+            try:
+                return self._correct_reuse(residual, jacobian_sparsity, t, prediction, slope, cj, previous)
+            except (NewtonFailure, FloatingPointError):
+                # Try a fresh linearization with line search on the same step
+                # before shrinking the BDF interval.
+                self._cache = None
+                options = replace(options, rtol=0.0, atol=options.atol + options.rtol)
 
         # 미지수는 예측 상태의 보정량이다. 같은 보정량으로 상태와 시간미분을 함께 갱신한다.
         def equations(delta):
@@ -279,8 +298,17 @@ class DASSL:
             8 * np.sqrt(np.finfo(float).eps) * np.abs(prediction),
             np.minimum(state_magnitude, derivative_magnitude / abs(cj)),
         )
+        initial_delta = np.zeros_like(prediction)
+        if options is not self.newton_options:
+            # A low-flow reversal can make the extrapolated flow a poor initial
+            # guess. Restart the corrector from the last accepted state.
+            initial_delta = previous - prediction
+            # The fallback uses a larger perturbation with the same equations.
+            # At small h, pressure differences otherwise lose significant bits
+            # when the trial state is reconstructed as prediction + delta.
+            fd_scales *= np.finfo(float).eps ** (-1.0 / 6.0)
         solution = newton_solve(
-            equations, np.zeros_like(prediction), options=self.newton_options,
+            equations, initial_delta, options=options,
             residual_scale=self.residual_scale, jacobian=iteration_matrix if jacobian is not None else None,
             correction_scale=weights, fd_scales=fd_scales,
             jacobian_sparsity=jacobian_sparsity,
@@ -309,7 +337,9 @@ class DASSL:
         for attempt in range(2):
             cache = self._cache
             if (cache is None or attempt == 1 or not 0.6 < cj / cache["cj"] < 1.6 or cache["age"] > 60):
-                G = finite_difference_jacobian(equations, delta, step_scales=fd_scales, sparsity=pattern)
+                rel_step = np.cbrt(np.finfo(float).eps) if attempt else None
+                G = finite_difference_jacobian(equations, delta, step_scales=fd_scales,
+                                               sparsity=pattern, rel_step=rel_step)
                 self.jacobian_evaluations += 1
                 try:
                     lu = splu(sparse.csc_matrix(G.multiply(1.0 / scale[:, None])))

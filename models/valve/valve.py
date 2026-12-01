@@ -59,7 +59,7 @@ class Valve(Component):
         self.p_sys_key = p_sys_key
         self.source = source or "config"
         self.steady = bool(steady)
-        self.override = None              # 사건이 덮어쓴 지령 (t, 값)
+        self.commands = []                # 사건 시각순 (t, 개도 지령)
         self._ready = False
         if self.config:
             self._setup()
@@ -128,7 +128,7 @@ class Valve(Component):
     def _set_override(self, t, value):
         if self.type == "check":
             raise ValueError(f"{self.name}: a check valve opens/closes on Δp; it has no close/open command")
-        self.override = (float(t), float(value))
+        self.commands.append((float(t), float(value)))
         stroke = self.t_close if value < 0.5 else self.t_open
         return (float(t) + stroke,)
 
@@ -141,8 +141,9 @@ class Valve(Component):
             dp = (float(context.get(y, self._pk("helium_inlet", "p")))
                   - float(context.get(y, self._pk("helium_outlet", "p"))))
             return smooth_ramp01((dp - self.dp_crack) / self.dp_full)
-        if self.override is not None and t >= self.override[0]:
-            return self.override[1]
+        for command_time, value in reversed(self.commands):
+            if t >= command_time:
+                return value
         d = float(self.demand.at(t, y, context)) if hasattr(self.demand, "at") else float(self.demand(t))
         if not -1e-6 <= d <= 1.0 + 1e-6:
             raise ValueError(f"{self.name}: demand {d} outside [0, 1]")
@@ -194,6 +195,12 @@ class Valve(Component):
             return None
         return (self.key("mass"), self.key("momentum"), self._pk("helium_outlet", "outflow_enthalpy"),
                 self._pk("helium_inlet", "outflow_enthalpy"), self.key("stroke"))
+
+    def jacobian_dependencies(self):
+        if self.type == "check":
+            return {self.key("stroke"): (self._pk("helium_inlet", "p"),
+                                         self._pk("helium_outlet", "p"))}
+        return {}
 
     def residual_scales(self):
         if not self._ready:

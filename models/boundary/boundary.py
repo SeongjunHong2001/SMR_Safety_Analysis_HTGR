@@ -188,6 +188,10 @@ class BreakFlow(_PortBC):
     def residual_ids(self):
         return (f"{self.name}.discharge", f"{self.name}.instream")
 
+    def jacobian_dependencies(self):
+        # A closed break has zero pressure/enthalpy derivatives at initialization.
+        return {f"{self.name}.discharge": (self.port.p, self.port.h_outflow)}
+
     def residual_scales(self):
         return np.array([1e-3 * self.m_scale, 1e6])
 
@@ -244,6 +248,10 @@ class ReliefValve(BreakFlow):
 
     def residual_ids(self):
         return super().residual_ids() + (f"{self.name}.stroke",)
+
+    def jacobian_dependencies(self):
+        return {f"{self.name}.discharge": (self.port.p, self.port.h_outflow, self.x_key),
+                f"{self.name}.stroke": (self.port.p,)}
 
     def residual_scales(self):
         return np.concatenate((super().residual_scales(), [1e-3 if self.steady else 1.0 / self.t_stroke]))
