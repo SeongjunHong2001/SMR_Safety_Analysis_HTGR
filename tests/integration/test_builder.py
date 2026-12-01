@@ -107,12 +107,22 @@ def test_loop_is_assembled_from_the_junction_table(loop_inputs):
     assert any("HS-09" in s for s in built.model_assumptions) and any("350" in s for s in built.model_assumptions)
 
 
-def test_s2_sg_wall_is_in_transient_storage_and_isolation():
-    inputs = load_inputs("06_S2_PCC_input", "benchmark_30s", assumptions=(
+@pytest.mark.parametrize(("condition", "rccs_level", "temperature"), [
+    (None, "RCCS-1", 294.15),
+    ("rccs0_reference", "RCCS-0", 303.15),
+])
+def test_s2_cooling_models_and_isolation(condition, rccs_level, temperature):
+    inputs = load_inputs("06_S2_PCC_input", condition, assumptions=(
         "config/assumptions/mhtgr350_literature_estimates.yaml", "config/calibration/s0_pressure_loss_K.yaml",
     ))
     built = build_system(inputs, mode="transient",
                          calibrated={"sg.reduced.h_ref": 2550.0, "core.fluid.bypass_K_cal": 39.1})
+    assert built.active_models["rccs"]["model_level"] == rccs_level
+    rccs_temperature = "ambient" if rccs_level == "RCCS-1" else "T_sink"
+    assert built.active_models["rccs"][rccs_temperature]["value"] == pytest.approx(temperature)
+    assert ("rccs_panel_J" in built.balance.storage) == (rccs_level == "RCCS-1")
+    assert built.active_models["sg"]["model_level"] == "SG-R"
+
     registry = built.system.registry
     wall = built.parts["sg"].wall
     assert registry.spec(wall.T_key).kind == "differential"

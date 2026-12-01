@@ -215,6 +215,10 @@ python scripts/run_transient_cases.py break_depressurization natural_circulation
 | 유체 관성 | `system/inertia.py` | `fluid_inertia: true` | 독립 루프마다 루프 유량 상태 |
 | 격자 세분 | builder | `grid_refinement: 2` | 배관 셀 수 배수 (노심·SG 축셀 고정) |
 
+S2의 기본 조건 `benchmark_30s`와 두 민감도 조건은 SG-R과 RCCS-1을 사용한다.
+RCCS-1은 외기 294.15 K에서 패널 온도와 공기 자연순환을 계산한다. 굴뚝 높이와 패널 열용량은 `mhtgr350_literature_estimates.yaml`의 추정값을 사용한다.
+기존 고정 경계와 비교할 때는 `rccs0_reference`를 선택한다. 이 조건은 SG-R을 적용하고 RCCS-0 경계를 303.15 K로 고정한다.
+
 #### SG 축약 모델 (SG-R)
 
 이번 구현에서는 헬륨 관군 cross flow 상관식을 제외한다.
