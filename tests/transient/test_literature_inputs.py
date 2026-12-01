@@ -1,6 +1,7 @@
 """Literature estimates: equation conventions, units, and supported assembly paths."""
 from dataclasses import replace
 import copy
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -11,7 +12,7 @@ from models.heat_exchanger.reduced import WallTemperatureBoundary
 from models.valve.valve import Valve
 from physics.heat_transfer.solid_properties import R1SolidProperties
 from physics.properties import make_helium_properties
-from system.builder import build_system, check_inputs, load_inputs
+from system.builder import build_system, check_inputs, load_inputs, steady_parameters
 from system.composition import HeliumMixtureProperties, LangmuirHinshelwoodReaction
 from tests.fixtures.water_ingress import water_ingress_inputs
 
@@ -26,7 +27,36 @@ def test_literature_cases_have_inputs_and_square_assemblies(case):
     assert check_inputs(inputs) == []
     built = build_system(inputs, mode="steady")
     assert len(built.system.residual_ids()) == built.system.registry.size
-    assert any(a.source == ESTIMATES for a in built.assumptions_used)
+    used = {a.key for a in built.assumptions_used if a.source == ESTIMATES}
+    if case == "power_change":
+        assert used == set()
+    elif case == "feature_matrix":
+        assert "geometry.heat_structure_models.HS-10.layers[0].thickness_m" in used
+        assert "operation.boundaries.sg_reduced.flow_exponent" in used
+        assert "geometry.rccs.rccs1.chimney_height_m" in used
+    else:
+        assert used
+
+
+@pytest.mark.parametrize(("case", "expected_count"), [
+    ("break_depressurization", 13), ("natural_circulation", 7), ("circulator_trip", 13),
+])
+@pytest.mark.parametrize("source", [ESTIMATES, "config/assumptions/test_only_transient_inputs.yaml"])
+def test_priority_cases_record_only_active_model_estimates(case, expected_count, source):
+    inputs = load_inputs("transient_cases", case, assumptions=[source, INPUTS[-1]])
+    unfilled = load_inputs("transient_cases", case, assumptions=[INPUTS[-1]])
+    used_keys = {f"{Path(m.file).stem}.{m.key}" for m in check_inputs(unfilled)}
+    assert len(used_keys) == expected_count
+    steady = build_system(inputs, mode="steady")
+    calibrated = steady_parameters(steady, steady.system.registry.initial_state())
+    transient = build_system(inputs, mode="transient", calibrated=calibrated)
+    for built in (steady, transient):
+        metadata = built.describe()
+        assert {a["key"] for a in metadata["assumptions"]} == used_keys
+        assert set(metadata["assumptions_outside_domain"]) >= {
+            "geometry.rccs.rccs1.chimney_height_m", "operation.boundaries.sg_reduced.flow_exponent",
+        }
+        assert metadata["calibration"]
 
 
 def test_layer_estimates_give_insulation_dominated_resistance_and_preserve_head():

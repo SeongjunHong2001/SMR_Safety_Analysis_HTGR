@@ -272,13 +272,8 @@ FINGERPRINT_VERSION = 3
 _CONDITION_DOC_KEYS = ("description", "outputs", "comparison", "acceptance")   # 풀이에 쓰지 않는 설명·비교 항목
 
 
-def _fingerprint_scope(geometry, operation, condition):
-    """지문 범위: 기준(정상) 조건이 실제로 쓰는 입력만 남긴다 (판 2, 2026-11-30).
-
-    선택 모델 입력(순환기 곡선·관성, 점동특성·붕괴열, SG-R, RCCS-1, SCS, 체크밸브 수치, 모델링하지 않는 열구조체,
-    상태 정체 공간 연결)은 기준 조건이 그 모델을 고르지 않으면 지문에서 뺀다. 그래서 과도 전용 입력을 채우거나
-    바꿔도 S0 K 보정은 유효하고, 정상해에 들어가는 입력이 바뀌면 여전히 다시 보정해야 한다.
-    """
+def _selected_model_inputs(geometry, operation, condition):
+    """조건에서 선택하지 않은 모델의 입력을 제외한 형상·운전 입력 사본을 반환한다."""
     geo, op = copy.deepcopy(geometry), copy.deepcopy(operation)
     circ = condition.get("circulator") or {}
     comp_g, comp_o = geo.get("compressor") or {}, op.get("compressor") or {}
@@ -290,7 +285,6 @@ def _fingerprint_scope(geometry, operation, condition):
         if circ.get("heat_model", "cubic_similarity") != "shaft_power":
             comp_o.pop("rated_efficiency", None)
     reactor = condition.get("reactor") or {}
-    (op.get("reactor") or {}).pop("shutdown_power_history", None)
     if reactor.get("power_mode", "specified_total") != "fission_plus_decay":
         for k in ("kinetics", "decay_heat"):
             (op.get("reactor") or {}).pop(k, None)
@@ -361,10 +355,11 @@ def input_fingerprint(geometry, operation, condition, *, calibrated_junctions=()
     부분: geometry(보정 대상 K_form과 meta 제외), operation(meta·reference 제외), condition(설명·비교 항목 제외),
     helium_properties(참조 파일의 helium 절), solid_properties(참조 파일 전체). 가정 파일로 채운 값은 이미
     geometry·operation에 들어 있으므로 함께 들어간다. 보정 대상 밖 K_form은 입력으로 포함한다.
-    geometry·operation은 먼저 ``_fingerprint_scope``로 기준(정상) 조건이 쓰는 입력만 남긴다 (판 3).
+    geometry·operation에는 기준(정상) 조건에서 선택한 모델의 입력만 남긴다 (판 3).
     부분별 SHA-256과 전체 SHA-256을 돌려준다.
     """
-    geo, operation = _fingerprint_scope(geometry, operation, condition)
+    geo, operation = _selected_model_inputs(geometry, operation, condition)
+    (operation.get("reactor") or {}).pop("shutdown_power_history", None)
     geo.pop("meta", None)
     for name, j in (geo.get("junctions") or {}).items():
         if isinstance(j, dict) and (name in calibrated_junctions or j.get("K_form") is None):
@@ -847,7 +842,7 @@ class BuiltSystem:
     model_assumptions: tuple = ()
     p_sys_owner: str = ""
     replaced_residual_id: str | None = None      # 정상 조건 설정에서 바뀐 질량식 ID
-    assumptions_used: tuple = ()                 # 이 영역에 해당하는 Assumption (나머지는 영역 밖이라 미사용)
+    assumptions_used: tuple = ()                 # 조립 영역과 선택 모델에 해당하는 Assumption
     k_form: dict = field(default_factory=dict)   # 적용한 연결부 K_form 증분
     signals: SignalBank = field(default_factory=SignalBank)
     actions: dict = field(default_factory=dict)
@@ -893,8 +888,10 @@ class BuiltSystem:
                 "events_available": sorted(self.actions)}
 
 
-def _assumption_in_domain(a: Assumption, units) -> bool:
+def _assumption_in_domain(a: Assumption, units, junctions) -> bool:
     parts = a.key.split(".")
+    if len(parts) > 2 and parts[:2] == ["geometry", "junctions"]:
+        return parts[2] in junctions
     if parts[:3] in (["geometry", "flow_network", "nodes"], ["geometry", "scs", "nodes"]) and len(parts) > 3:
         return parts[3] in units
     if parts[:2] == ["geometry", "heat_exchanger"] or parts[:3] == ["operation", "boundaries", "sg_heat_sink"]:
@@ -902,6 +899,29 @@ def _assumption_in_domain(a: Assumption, units) -> bool:
     if parts[:2] == ["geometry", "core"]:
         return "core" in units
     return True
+
+
+def _selected_assumptions(inputs, units, junctions, actions):
+    if not inputs.assumptions:
+        return ()
+    geo, op = _selected_model_inputs(inputs.geometry, inputs.operation, inputs.condition)
+    if "core.power.shutdown" not in actions or _get(inputs.condition, "reactor.shutdown_power_history") is not None:
+        (op.get("reactor") or {}).pop("shutdown_power_history", None)
+    selected = {"geometry": geo, "operation": op}
+
+    def has_input(key):
+        # Assumption keys in YAML layer lists use paths like layers[0].thickness_m.
+        node = selected
+        for part in key.replace("[", ".").replace("]", "").split("."):
+            if isinstance(node, dict):
+                node = node.get(part)
+            elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
+                node = node[int(part)]
+            else:
+                return False
+        return node is not None
+
+    return tuple(a for a in inputs.assumptions if _assumption_in_domain(a, units, junctions) and has_input(a.key))
 
 
 def _properties(inputs):
@@ -1445,10 +1465,7 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
                         connections=tuple((c.name, c.upstream, c.downstream, c.junctions) for c in conns),
                         model_assumptions=tuple(ctx.model_assumptions),
                         p_sys_owner=owner if closed else boundaries[0].name, replaced_residual_id=replaced,
-                        assumptions_used=tuple(a for a in inputs.assumptions
-                                               if (a.key.split(".")[2] in k_junctions
-                                                   if a.key.startswith("geometry.junctions.")
-                                                   else _assumption_in_domain(a, units))),
+                        assumptions_used=_selected_assumptions(inputs, units, k_junctions, ctx.actions),
                         k_form={j: float(geo["junctions"][j]["K_form"]) for j in k_junctions},
                         signals=ctx.signals, actions=dict(ctx.actions), balance=ctx.balance,
                         steady_sources=tuple(ctx.steady_sources), active_models=ctx.active,

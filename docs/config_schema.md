@@ -191,7 +191,8 @@ PI 제어, SG-R, RCCS-1의 선택 키와 미확보 입력은 [모델 안내](mod
 실제 장치 자료를 대신하는 검증 데이터로 사용하지 않는다.
 
 문헌 추정 입력은 `--assumptions config/assumptions/mhtgr350_literature_estimates.yaml`로 적용한다.
-기준 YAML의 `null`만 채우고 출처 파일·키·값을 결과 `assumptions`에 기록한다.
+기준 YAML의 `null`만 채운다. 결과 `assumptions`는 조립 영역과 선택 모델에 해당하는 추정값의 출처 파일·키·값을 기록한다.
+영역 밖 또는 비활성 모델의 입력 키는 `assumptions_outside_domain`에서 확인한다.
 추정 파일의 `meta.evidence`에서 출처·URL·범위·변환·추가 가정을 확인한다. 합성 시험 파일과 함께 쓰지 않는다.
 이 입력은 `feature_matrix`의 MCSS·UPTPS 네 층 두께까지 공학 추정으로 채운다.
 문헌에서 확보하지 못한 수치는 `meta.evidence.structure_layer_thicknesses`에 추정 이유·열저항·질량·민감도 범위를 기록한다.

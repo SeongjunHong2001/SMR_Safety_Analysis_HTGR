@@ -59,6 +59,7 @@ python main.py --transient transient_cases --condition circulator_trip --assumpt
 `test_only_transient_inputs.yaml`은 코드 회귀시험 전용이다. 한 실행에는 추정 파일 또는 시험 파일 중 하나를 선택한다.
 
 세 사례는 정상조건의 SG-0과 고정 온도 RCCS-0 경계를 사용한다. 지정 출력 이력을 적용한 과도 계산과 장시간 저유량 수렴 확인이 남아 있다.
+사고 응답은 DCC의 압력·파단 유량, PCC의 주루프 유량, LOFC의 보호 사건 시각과 총열출력 시계열에서 확인한다.
 출력 이력의 가정과 계산 범위는 [모델·개발·검증 안내](docs/model.md#우선-검토-사례)를 참고한다.
 
 ## 상세 안내
