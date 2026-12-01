@@ -186,7 +186,7 @@ python scripts/run_transient_cases.py break_depressurization natural_circulation
 | `events` | 지정 시각 또는 출력 임계값으로 발생하는 사건. `delay_s`와 `required`를 선택할 수 있다 |
 | `acceptance` | 해당 조건의 온도 등 계산량 상한 |
 | `conservation_acceptance` | 해당 조건의 최대 상대 수지 오차 한계 |
-| `solution.transient` | `rtol, atol, dt_initial_s, max_step_s, max_order, max_steps, newton_rtol/atol, jacobian_reuse`. 조건별 `transient_solution`으로 덮어쓴다 |
+| `solution.transient` | `method, rtol, atol, dt_initial_s, max_step_s, max_order, max_steps, newton_rtol/atol, jacobian_reuse`. 조건별 `transient_solution`으로 덮어쓴다 |
 
 신호 형식(`system/signals.py`)은 상수, `step`, `ramp`, `table`(linear/step/loglog), `exponential`이다.
 기울기가 꺾이는 시각(breakpoint)마다 적분을 끊고 다시 시작한다.
@@ -243,7 +243,7 @@ SG 2차측 물·증기 유동과 상변화는 계산 범위에 포함하지 않�
   재탐색은 수용 스텝 25개 간격으로 제한하며 builder가 구조 패턴을 지정하면 그 패턴을 사용한다.
 - **수정 Newton (Jacobian 재사용)**: 반복 행렬 LU를 cj 변화 ±40 % 이내에서 재사용하고 DASSL 보정 계수 2/(1 + cj/cj_G)를 곱한다.
   재사용 및 갱신 보정이 실패하면 새 행렬을 쓰는 감쇠 Newton으로 같은 간격을 한 번 더 시도한다.
-  유효하지 않은 시도 상태는 수치 실패로 처리해 간격을 줄이고 재시도한다.
+  유효하지 않은 시도 상태는 수치 실패로 처리한다. 가변 간격 DASSL은 간격을 줄여 재시도한다.
   `solution.transient.jacobian_reuse: false`로 재사용을 끌 수 있다.
 - **정상 밸브·제어기 식**: 정상 시스템은 평형식 x − x_t = 0을 쓴다. ẏ = 0에서 tanh 포화로 Jacobian 행이 0이 되는 것을 막는다.
 - **유체 관성**: 면 유량을 모두 미분 상태로 두면 저마하수 질량식이 미분 상태끼리를 묶어 지수 2가 된다.
@@ -281,7 +281,7 @@ Component에 선택 메서드를 더했다. 기존 메서드와 residual 계약�
 | --- | --- |
 | 대체 상태방정식 (실기체 He EOS) | R1 이상기체만. 6.4 MPa·250–1000 °C에서 압축인자 ≈ 1.00–1.01 (참고) |
 | 다중 상관식 선택 | McEligot(He 대류)·Churchill(마찰)만. 관군 cross flow 상관식 제외 (SG-R) |
-| 해법 대체 (pseudo-transient 등) | 희소 Newton·DASSL을 사용하며 감쇠 보정과 시간 간격 재시도를 지원한다 |
+| 해법 대체 (pseudo-transient 등) | 희소 Newton으로 보정한다. 시간 적분은 가변 간격 DASSL과 고정 간격 Backward Euler를 지원한다 |
 | SG 2차측 물·증기 유동·상변화 | SG-0 일정 온도 물 / SG-R 관벽 온도 경계 |
 | 물 유입·공기 유입 | 헬륨 계통과 파단 헬륨 방출을 계산한다 |
 | 중성자 동특성·제어봉 운동 | 지정 총열출력 이력으로 제어봉 효과를 반영한다 |

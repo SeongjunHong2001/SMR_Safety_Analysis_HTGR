@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from hamster.results import describe, plot_dataset, read_dataset, statistics, unit_of
+from solvers import IntegrationFailure
 from system.scenarios import discover_scenarios, result_prefix, scenario_directory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -242,7 +243,7 @@ def main(*, banner=True):
                     run_demo()
                 else:
                     print('메뉴 번호를 입력하세요.')
-            except (OSError, ValueError, KeyError) as exc:
+            except (OSError, ValueError, KeyError, IntegrationFailure) as exc:
                 print(f'오류: {exc}')
     except (EOFError, KeyboardInterrupt):
         print('\nHAMSTER 종료')

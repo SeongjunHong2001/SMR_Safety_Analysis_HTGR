@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 import yaml
 from examples.demo_system import make_demo_system
-from solvers import DASSL
+from solvers import DASSL, IntegrationFailure
 from solvers.newton import NewtonOptions
 from system.progress import IntegrationProgress, load_progress_options
 
@@ -24,18 +24,16 @@ def run_demo(config_path='config/solver.yaml', write_output=True):
     if not config_path.is_absolute():
         config_path = root / config_path
     config = yaml.safe_load(config_path.read_text(encoding='utf-8'))['solver']
-    if config.get('method', 'DASSL') not in {'DASSL', 'BDF_DAE_Prototype'}:
-        raise ValueError(f"Unsupported solver method: {config['method']}")
     system = make_demo_system()
     options = NewtonOptions(max_iter=config['newton_max_iter'],
                             atol=config['newton_atol'], rtol=config['newton_rtol'])
-    adaptive_options = {
+    step_options = {
         key: config[key] for key in ('rtol', 'atol', 'min_step', 'max_step', 'max_steps', 'max_retries')
         if key in config
     }
-    solver = DASSL(dt=config['dt'], max_order=config['max_order'],
+    solver = DASSL(dt=config['dt'], max_order=config.get('max_order', 5), method=config.get('method', 'DASSL'),
                    newton_options=options, residual_scale=system.residual_scales(),
-                   **adaptive_options)
+                   **step_options)
     result = solver.solve(system.residual,
                           t_span=(config['t_start'], config['t_end']),
                           y0=system.registry.initial_state(),
@@ -169,7 +167,7 @@ def main(argv=None):
                         help='calibrate junction K to the PSID loss allocation (S0 system_loop) and write a file')
     parser.add_argument('--calibration-out', default='config/calibration/s0_pressure_loss_K.yaml')
     parser.add_argument('--output-dir', default=None, help='default output/results')
-    parser.add_argument('--no-hold', action='store_true', help='skip the hold (no-disturbance) DASSL check')
+    parser.add_argument('--no-hold', action='store_true', help='skip the hold (no-disturbance) integration check')
     args = parser.parse_args(argv)
     if args.menu and (args.demo or args.scenario or args.calibrate or args.transient):
         parser.error('--menu cannot be combined with --demo, --scenario, --transient or --calibrate')
@@ -195,6 +193,9 @@ def main(argv=None):
         except (OSError, ValueError) as exc:
             print(f'Demo settings error: {exc}', file=sys.stderr)
             return 2
+        except IntegrationFailure as exc:
+            print(f'Demo numerical solve failed: {exc}', file=sys.stderr)
+            return 3
         return 0
     from hamster.terminal import main as terminal_main
     return terminal_main(banner=not args.no_banner)

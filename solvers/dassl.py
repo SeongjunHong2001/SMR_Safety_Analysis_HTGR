@@ -1,8 +1,8 @@
-"""선두 계수를 고정한 가변 간격 BDF로 F(t, y, ydot) = 0을 적분한다."""
+"""가변 간격 BDF 또는 고정 간격 Backward Euler로 F(t, y, ydot) = 0을 적분한다."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from math import factorial
+from math import factorial, nextafter
 
 import numpy as np
 from scipy import sparse
@@ -14,19 +14,23 @@ from .jacobian import finite_difference_jacobian
 from .newton import NewtonFailure, NewtonOptions, newton_solve
 
 
+_DASSL_METHOD = "DASSL-style adaptive BDF1-5 (Python)"
+_BACKWARD_EULER_METHOD = "Backward Euler (fixed step)"
+
+
 class IntegrationFailure(RuntimeError):
     """일치 초기조건을 얻지 못하거나 시간 적분을 계속할 수 없을 때 발생한다."""
 
 
 @dataclass
 class IntegrationResult:
-    """t, y, ydot는 초기점을 포함한다. 반복 횟수, 차수, 오차는 수용한 스텝마다 하나씩 기록한다."""
+    """t, y, ydot는 초기점을 포함한다. 스텝별 오차를 추정하지 않으면 error_norms에 NaN을 기록한다."""
 
     t: np.ndarray
     y: np.ndarray
     ydot: np.ndarray
     newton_iterations: np.ndarray
-    method: str = "DASSL-style adaptive BDF1-5 (Python)"
+    method: str = _DASSL_METHOD
     orders: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
     error_norms: np.ndarray = field(default_factory=lambda: np.empty(0))
     error_test_failures: int = 0
@@ -39,13 +43,15 @@ class IntegrationResult:
 
 
 class DASSL:
-    """정칙 지수 1 미분대수방정식을 1~5차 암시적 BDF로 적분한다."""
+    """정칙 지수 1 미분대수방정식을 적분한다. method='BackwardEuler'는 시간 간격을 고정한다."""
 
     def __init__(self, *, dt: float = 0.1, max_order: int = 5,
                  rtol=1e-5, atol=1e-8, min_step=0.0, max_step=np.inf,
                  max_steps=100_000, max_retries=12,
                  newton_options: NewtonOptions | None = None, residual_scale=None, jacobian_reuse=False,
-                 reuse_max_iter=10):
+                 reuse_max_iter=10, method='DASSL'):
+        if not isinstance(method, str) or method not in ('DASSL', 'BDF_DAE_Prototype', 'BackwardEuler'):
+            raise ValueError(f"Unsupported solver method: {method!r}")
         if not np.isfinite(dt) or dt <= 0:
             raise ValueError("dt must be positive and finite")
         if not isinstance(max_order, (int, np.integer)) or not 1 <= max_order <= 5:
@@ -60,6 +66,7 @@ class DASSL:
                for tol in (np.asarray(rtol, dtype=float), np.asarray(atol, dtype=float))):
             raise ValueError("rtol and atol must be finite and nonnegative")
         self.dt = float(dt)
+        self.method = method
         self.max_order = max_order
         self.rtol = np.array(rtol, dtype=float)
         self.atol = np.array(atol, dtype=float)
@@ -166,11 +173,23 @@ class DASSL:
         error_failures = newton_failures = retries = same_order_steps = 0
         order = 1
         direction = 1.0 if tf > t0 else -1.0
-        step = min(max(self.dt, self.min_step), self.max_step)
+        nominal_step = min(max(self.dt, self.min_step), self.max_step)
+        step = nominal_step
+        fixed_step = self.method == 'BackwardEuler'
+        duration = abs(tf - t0)
+        last_grid_distance = nextafter(duration, 0.0)
+
+        def fixed_step_time(index):
+            # 시작점 기준으로 계산해 시간 누적 오차로 인한 마지막 미소 스텝을 방지한다.
+            distance = index * nominal_step
+            return tf if distance >= last_grid_distance else t0 + direction * distance
+
         if preflight is not None:
             if not callable(preflight):
                 raise TypeError("preflight must be callable")
-            first_h = direction * min(step, abs(tf - t0))
+            first_h = fixed_step_time(1) - t0 if fixed_step else direction * min(step, duration)
+            if first_h == 0.0:
+                raise IntegrationFailure(f"Step cannot advance time at t={t0:.16g}; step={step:.3e}")
             emit('preflight', t=t0)
             preflight(t0, y, yp, cj=1.0 / first_h)
 
@@ -181,22 +200,31 @@ class DASSL:
             t = times[-1]
             if len(orders) == self.max_steps:
                 raise IntegrationFailure(f"max_steps={self.max_steps} reached at t={t:.16g}")
-            remaining = direction * (tf - t)
-            t_new = tf if step >= remaining else t + direction * step
+            if fixed_step:
+                t_new = fixed_step_time(len(orders) + 1)
+            else:
+                remaining = direction * (tf - t)
+                t_new = tf if step >= remaining else t + direction * step
             h = t_new - t
             if h == 0.0:
                 raise IntegrationFailure(f"Step cannot advance time at t={t:.16g}; step={step:.3e}")
 
             try:
-                y_new, yp_new, error, count = self._attempt_step(
-                    residual, jacobian, pattern, t_new, history_times, history_states,
-                    derivatives[-1], order,
-                )
+                if fixed_step:
+                    y_new, yp_new, _, count = self._backward_euler_step(
+                        residual, jacobian, pattern, t_new, h, states[-1],
+                    )
+                    error = None
+                else:
+                    y_new, yp_new, error, count = self._attempt_step(
+                        residual, jacobian, pattern, t_new, history_times, history_states,
+                        derivatives[-1], order,
+                    )
             except (NewtonFailure, FloatingPointError) as exc:
                 newton_failures += 1
                 if sparsity_update is not None and len(orders) - last_sparsity_probe >= 25:
                     last_sparsity_probe = len(orders)
-                    updated = sparsity_update(t_new, y, derivatives[-1])
+                    updated = sparsity_update(t_new, states[-1], derivatives[-1])
                     if updated is not None:
                         enlarged = pattern.maximum(sparse.csc_matrix(updated, dtype=bool))
                         if enlarged.nnz > pattern.nnz:
@@ -206,21 +234,16 @@ class DASSL:
                 failure = exc
                 ratio = 0.25
             else:
-                if error <= 1.0:
+                if error is None or error <= 1.0:
                     times.append(t_new)
                     states.append(y_new)
                     derivatives.append(yp_new)
                     iterations.append(count)
                     orders.append(order)
-                    errors.append(error)
+                    errors.append(np.nan if error is None else error)
                     emit('accepted', t=t_new, step=h, steps=len(orders), order=order,
                          error_norm=error, newton_iterations=count,
                          rejected_steps=error_failures + newton_failures)
-                    # 예측과 차수 비교에 쓰는 이력에는 수용된 스텝만 최신순으로 넣는다.
-                    history_times.insert(0, t_new)
-                    history_states.insert(0, y_new)
-                    del history_times[self.max_order + 2:]
-                    del history_states[self.max_order + 2:]
                     if stop_condition is not None:
                         trial_y, trial_yp = y_new.view(), yp_new.view()
                         trial_y.setflags(write=False)
@@ -229,6 +252,13 @@ class DASSL:
                             break
                     if t_new == tf:
                         break
+                    if fixed_step:
+                        continue
+                    # 예측과 차수 비교에 쓰는 이력에는 수용된 스텝만 최신순으로 넣는다.
+                    history_times.insert(0, t_new)
+                    history_states.insert(0, y_new)
+                    del history_times[self.max_order + 2:]
+                    del history_states[self.max_order + 2:]
                     same_order_steps += 1
                     next_order, ratio = self._next_step(
                         h, order, error, history_times, history_states, same_order_steps,
@@ -245,13 +275,19 @@ class DASSL:
 
             # 같은 시각에서 더 짧은 간격으로 다시 시도한다. 연속 두 번 이상 실패하면 차수도 낮춘다.
             retries += 1
-            emit('rejected', t=t, attempted_t=t_new, step=h, steps=len(orders), order=order,
-                 rejected_steps=error_failures + newton_failures, retries=retries,
-                 reason=str(failure) if failure is not None else f'weighted LTE={error:.3e}')
             smaller_step = max(self.min_step, abs(h) * ratio)
-            if (retries > self.max_retries or smaller_step >= abs(h) or
-                    t + direction * smaller_step == t_new):
-                description = str(failure) if failure is not None else f"weighted LTE={error:.3e}"
+            will_retry = (not fixed_step and retries <= self.max_retries and smaller_step < abs(h)
+                          and t + direction * smaller_step != t_new)
+            description = str(failure) if failure is not None else f"weighted LTE={error:.3e}"
+            emit('rejected', t=t, attempted_t=t_new, step=h, steps=len(orders), order=order,
+                 rejected_steps=error_failures + newton_failures, retries=retries, will_retry=will_retry,
+                 reason=description)
+            if not will_retry:
+                if fixed_step:
+                    raise IntegrationFailure(
+                        f"Backward Euler step failed from t={t:.16g} to t={t_new:.16g}; "
+                        f"step={abs(h):.3e}: {description}"
+                    ) from failure
                 raise IntegrationFailure(
                     f"Cannot accept a step from t={t:.16g} after {retries} failed "
                     f"attempt(s); step={abs(h):.3e}, order={order}; {description}"
@@ -264,6 +300,7 @@ class DASSL:
         return IntegrationResult(
             t=np.asarray(times), y=np.vstack(states), ydot=np.vstack(derivatives),
             newton_iterations=np.asarray(iterations, dtype=int),
+            method=_BACKWARD_EULER_METHOD if fixed_step else _DASSL_METHOD,
             orders=np.asarray(orders, dtype=int), error_norms=np.asarray(errors),
             error_test_failures=error_failures, newton_failures=newton_failures,
         )
@@ -371,6 +408,15 @@ class DASSL:
         self._cache = None
         raise NewtonFailure(f"modified Newton did not converge (residual {err:.3e})")
 
+    def _backward_euler_step(self, residual, jacobian, jacobian_sparsity, t, h, previous):
+        y, yp, delta, count = self._correct(
+            residual, jacobian, jacobian_sparsity, t, previous,
+            np.zeros_like(previous), 1.0 / h, previous,
+        )
+        if not np.all(np.isfinite(y)) or not np.all(np.isfinite(yp)):
+            raise FloatingPointError("Non-finite Backward Euler corrector")
+        return y, yp, delta, count
+
     def _attempt_step(self, residual, jacobian, jacobian_sparsity, t,
                       past_times, past_states, rate, order):
         previous = past_states[0]
@@ -384,23 +430,19 @@ class DASSL:
         else:
             # 첫 스텝에는 보간 이력이 부족하다. 1차 BDF 한 스텝과 두 반 스텝을 비교해
             # 대수 상태의 초기 변화율 없이 오차를 추정하고, 수용 시에는 한 스텝의 해를 쓴다.
-            y, yp, correction, count = self._correct(
-                residual, jacobian, jacobian_sparsity, t, previous,
-                np.zeros_like(rate), 1.0 / h, previous,
+            y, yp, correction, count = self._backward_euler_step(
+                residual, jacobian, jacobian_sparsity, t, h, previous,
             )
             midpoint = past_times[0] + 0.5 * h
             if midpoint == past_times[0] or midpoint == t:
                 # 중점을 별도 시각으로 표현할 수 없으면 초기 기울기에 따른 변화량과 비교한다.
                 error_vector = 0.5 * (correction - h * rate)
             else:
-                half, _, first_delta, first_count = self._correct(
-                    residual, jacobian, jacobian_sparsity, midpoint,
-                    previous, np.zeros_like(rate),
-                    1.0 / (midpoint - past_times[0]), previous,
+                half, _, first_delta, first_count = self._backward_euler_step(
+                    residual, jacobian, jacobian_sparsity, midpoint, midpoint - past_times[0], previous,
                 )
-                _, _, second_delta, second_count = self._correct(
-                    residual, jacobian, jacobian_sparsity, t, half,
-                    np.zeros_like(rate), 1.0 / (t - midpoint), half,
+                _, _, second_delta, second_count = self._backward_euler_step(
+                    residual, jacobian, jacobian_sparsity, t, t - midpoint, half,
                 )
                 # 대수 상태는 두 계산의 끝값이 같을 수 있다. 두 반 스텝의 변화량 차이로
                 # 중점 부근의 곡률까지 반영해 이런 경우에도 오차를 감지한다.

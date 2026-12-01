@@ -33,3 +33,19 @@ def test_default_demo_matches_analytic_temperature_solution():
     assert np.max(np.abs(result.y[:, :2] - exact)) < 1e-3
     exact_heat_flow = 5 * (exact[:, 0] - exact[:, 1])
     assert np.max(np.abs(result.y[:, 2] - exact_heat_flow)) < 1e-3
+
+
+def test_demo_selects_fixed_backward_euler_from_yaml(tmp_path, capsys):
+    config = tmp_path / 'solver.yaml'
+    config.write_text('''solver:
+  method: BackwardEuler
+  dt: 0.1
+  t_start: 0.0
+  t_end: 0.65
+  newton_max_iter: 20
+  newton_rtol: 1.0e-9
+  newton_atol: 1.0e-10
+''', encoding='utf-8')
+    result = run_demo(config, write_output=False)
+    np.testing.assert_allclose(np.diff(result.t), [.1, .1, .1, .1, .1, .1, .05], rtol=0, atol=1e-15)
+    assert 'Backward Euler (fixed step)' in capsys.readouterr().out

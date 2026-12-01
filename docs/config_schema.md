@@ -88,7 +88,7 @@ python main.py --scenario flow_reduction.yaml --condition system_loop --calibrat
 `python main.py --calibrate`는 기본 폐루프 조건의 보정 파일을 갱신한다. 다른 초기조건은 해당 `--scenario`·`--condition`을 지정해 보정한다.
 
 진행 로그는 `config/simulation.yaml`의 `progress_logging.every_steps`에 정한 누적 수용 스텝마다 출력한다 (기본 5).
-수용 스텝은 오차 기준을 만족해 채택한 계산이다. 간격은 파일에서만 바꾸며 다음 계산부터 적용된다.
+수용 스텝은 적분기가 채택한 계산이다. 로그 간격 변경은 다음 계산부터 적용된다.
 로그 간격은 계산 간격이나 CSV 저장 간격을 바꾸지 않는다. 시작·완료·재시도 메시지는 별도로 표시한다.
 
 | 설정·표시 | 의미 |
@@ -100,7 +100,19 @@ python main.py --scenario flow_reduction.yaml --condition system_loop --calibrat
 | `solution.transient.rtol` / `atol` | 스텝 오차를 판단할 상대·절대 허용 기준 |
 
 진행률 백분율은 현재 적분 구간 기준이다. 입력 표의 점에서 구간이 바뀌면 백분율은 다시 시작할 수 있다.
-빠른 변화를 더 자세히 보려면 최대 스텝과 허용오차를 검토하고 결과가 얼마나 달라지는지 비교한다. CSV의 시간 간격은 일정하지 않다.
+빠른 변화를 더 자세히 보려면 최대 스텝과 허용오차를 검토하고 결과가 얼마나 달라지는지 비교한다.
+
+시간 적분의 기본 방법은 가변 간격 DASSL이다. 고정 간격 Backward Euler를 사용하려면 기존 YAML의 해당 블록에 `method: BackwardEuler`를 지정한다.
+
+| 대상 | 방법 설정 | 스텝 설정 (초) |
+| --- | --- | --- |
+| 합성 데모 (`python main.py --demo`) | `solver.method` (`config/solver.yaml`) | `solver.dt` |
+| 시나리오 유지 구간 | `solution.hold_transient.method` | `solution.hold_transient.dt_initial_s` |
+| 입력표·장치 사건 과도 | `solution.transient.method` | `solution.transient.dt_initial_s` |
+
+장치 사건 과도에서는 `conditions.<조건>.transient_solution.method`로 조건별 선택도 가능하다.
+Backward Euler는 스텝 상한과 하한을 적용한 간격을 유지하고, 사건 시각이나 구간 끝에 맞춰 마지막 스텝을 줄인다.
+오차 기반 스텝 조절은 DASSL에서 사용한다. Backward Euler는 해당 간격의 Newton 풀이가 실패하면 실패 시각을 보고한다.
 
 공통 형상은 `config/geometry.yaml`, 운전 자료·초기 추정은 `config/operation.yaml`에 있다.
 `--config-dir`는 이 파일들과 `simulation.yaml`, `scenarios/`를 함께 갖춘 입력 폴더를 지정한다.
