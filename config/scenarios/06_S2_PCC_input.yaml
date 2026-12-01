@@ -3,6 +3,7 @@
 # PowerShell에서 사본을 갱신하거나 명령줄로 실행하려면 프로젝트 루트에서 다음을 사용한다.
 #   Copy-Item -LiteralPath '.\가압 전도냉각 시나리오\06_S2_PCC_input.yaml' -Destination '.\config\scenarios\'
 #   python main.py --transient 06_S2_PCC_input --assumptions config/assumptions/mhtgr350_literature_estimates.yaml --calibration config/calibration/s0_pressure_loss_K.yaml
+# 기본 조건은 SG-R과 RCCS-1을 사용한다. 기존 고정 온도 경계와 비교하려면 --condition rccs0_reference를 추가한다.
 # 민감도 계산은 --condition r6_flow_20s 또는 --condition r6_delayed_scram을 추가한다.
 
 name: 06_S2_PCC_input
@@ -15,6 +16,7 @@ terminal:
   assumption_files: config/assumptions/mhtgr350_literature_estimates.yaml
   calibration_files:
     benchmark_30s: &pressure_loss_calibration config/calibration/s0_pressure_loss_K.yaml
+    rccs0_reference: *pressure_loss_calibration
     r6_flow_20s: *pressure_loss_calibration
     r6_delayed_scram: *pressure_loss_calibration
 
@@ -34,7 +36,7 @@ study:
 
 conditions:
   benchmark_30s: &benchmark
-    description: 기준 S2. 30초 강제유량 상실, 60초 스크램 완료, 100시간 계산
+    description: 기준 S2 (SG-R, RCCS-1). 30초 강제유량 상실, 60초 스크램 완료, 100시간 계산
     initial_condition: steady_state/system_loop
     overrides: &benchmark_overrides
       pressure_closure: {type: pressure, pressure_Pa: 6390000}
@@ -85,13 +87,13 @@ conditions:
           interpolation: linear
           t_s: [0, 3, 10, 100, 3600, 18000, 36000, 72000, 108000, 864000, 8640000, 100984320]
           values: [1.0, 0.065, 0.065, 0.038, 0.015, 0.0085, 0.0077, 0.0066, 0.0056, 0.0037, 0.00097, 0.00004]
-      rccs: {model_level: RCCS-0, boundary_temperature_K: 303.15}
+      rccs: {model_level: RCCS-1}
       heat_structure_treatment:
         HS-09:
           treatment: adiabatic
           basis: missing_data
           reason: 하부 외측 단열. MCSS와 하부 헤드 내부 열전달은 상세 치수 확보 전까지 생략
-        # 기존 HS-10 모델과 문헌 추정층을 사용해 상부 헤드에서 303.15 K 경계로 복사한다.
+        # 상부 헤드는 RCCS-1 패널 또는 RCCS-0의 고정 온도 경계와 복사열을 교환한다.
         HS-10: {treatment: model}
         HS-11:
           treatment: adiabatic
@@ -110,6 +112,13 @@ conditions:
     acceptance:
       rpv_temperature_max_K: 698.15
       fuel_temperature_max_K: 1873.15
+
+  rccs0_reference:
+    <<: *benchmark
+    description: 기준 S2의 고정 온도 경계 비교 (SG-R, RCCS-0 303.15 K). 100시간 계산
+    overrides:
+      <<: *benchmark_overrides
+      rccs: {model_level: RCCS-0, boundary_temperature_K: 303.15}
 
   r6_flow_20s:
     <<: *benchmark
