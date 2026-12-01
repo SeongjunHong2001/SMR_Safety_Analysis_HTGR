@@ -10,7 +10,10 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from hamster.results import describe, plot_dataset, read_dataset, statistics, unit_of
+from hamster.result_labels import variable_label
+from hamster.results import (
+    describe, matching_variables, parse_time_seconds, plot_dataset, read_dataset, statistics, time_window, unit_of,
+)
 from solvers import IntegrationFailure
 from system.scenarios import discover_scenarios, result_prefix, scenario_directory, terminal_file_list
 
@@ -24,43 +27,74 @@ def ask(prompt):
 
 def open_path(path):
     path = str(Path(path).resolve())
-    if os.name == 'nt':
-        os.startfile(path)
-    else:
+    try:
+        if os.name == 'nt':
+            os.startfile(path)
+            return
         opener = 'open' if sys.platform == 'darwin' else 'xdg-open'
         executable = shutil.which(opener)
-        if executable is None:
-            print(f'파일 열기 도구({opener})를 찾을 수 없습니다. 파일 탐색기에서 다음 경로를 여세요: {path}')
+        if executable is not None:
+            subprocess.Popen([executable, path])
             return
-        subprocess.Popen([executable, path])
+    except OSError:
+        pass
+    print(f'자동으로 열 수 없습니다. 파일 탐색기에서 열어 주세요.\n  {path}')
 
 
 def choose_variables(ds):
-    query = ask('변수 검색어 (예: T_he, p_sys, Q_, 공백=전체): ').lower()
-    matches = [(i, n) for i, n in enumerate(ds.names, 1) if query in n.lower()]
+    query = ask('찾을 항목을 입력하세요 (예시 연료 온도, 압력, 유량 / Enter 전체 보기) > ')
+    matches = matching_variables(ds, query)
     if not matches:
         print('일치하는 변수가 없습니다.')
         return []
-    print(f'검색 결과 {len(matches)}개')
-    for start in range(0, len(matches), 50):
-        for i, name in matches[start:start + 50]:
-            print(f'  {i:4d}. {name} [{unit_of(ds, name)}]')
-        if start + 50 < len(matches) and ask('더 보기? [y/N]: ').lower() != 'y':
+    print(f'찾은 항목 {len(matches)}개')
+    page_size = 20
+    shown = 0
+    for start in range(0, len(matches), page_size):
+        page = matches[start:start + page_size]
+        for i, name in enumerate(page, start + 1):
+            print(f'  [{i}] {variable_label(name)} [{unit_of(ds, name)}]')
+        shown = start + len(page)
+        if shown == len(matches) or ask('다음 목록을 볼까요? [1] 더 보기 / [Enter] 항목 선택 > ') != '1':
             break
-    raw = ask('변수 번호 (쉼표로 구분, 최대 12개, 공백=취소): ')
-    if not raw:
+    raw = ask('표시된 항목 번호를 고르세요 (예시 1, 3 / 최대 12개 / Enter 취소) > ')
+    if raw in ('', '0'):
         return []
-    indices = list(dict.fromkeys(int(v.strip()) for v in raw.split(',')))
-    if len(indices) > 12 or any(i < 1 or i > len(ds.names) for i in indices):
-        raise ValueError('변수 번호 범위를 확인하세요 (최대 12개).')
-    return [ds.names[i - 1] for i in indices]
+    try:
+        indices = list(dict.fromkeys(int(v.strip()) for v in raw.split(',')))
+    except ValueError as exc:
+        raise ValueError('항목 번호를 쉼표로 구분해 입력하세요. 예시 1, 3') from exc
+    if len(indices) > 12 or any(i < 1 or i > shown for i in indices):
+        raise ValueError('목록에 표시된 번호에서 최대 12개까지 선택하세요.')
+    return [matches[i - 1] for i in indices]
+
+
+def choose_time_range(ds):
+    first, last = float(ds.time[0]), float(ds.time[-1])
+    hour_range = f' (약 {first / 3600:g} ~ {last / 3600:g}시간)' if last >= 7200 else ''
+    print(f'선택 가능한 시간 범위 {first} ~ {last}초{hour_range}')
+    while True:
+        raw = ask('시작, 끝 시간 입력 (예시 30초, 2시간 / Enter 전체 구간) > ')
+        if not raw:
+            return None
+        bounds = raw.split(',')
+        if len(bounds) != 2:
+            print('시작 시간과 끝 시간을 쉼표로 구분해 주세요. 숫자만 입력하면 초입니다.')
+            continue
+        try:
+            start, end = (parse_time_seconds(value) if value.strip() else None for value in bounds)
+            time_window(ds, (start, end))
+        except ValueError as exc:
+            print(exc)
+            continue
+        return start, end
 
 
 def explore(path):
     ds = read_dataset(path)
-    describe(ds)
+    describe(ds, brief=True)
     while True:
-        print('\n[1] 요약·판정  [2] 변수 검색·통계  [3] 그래프 저장·열기  [4] 결과 폴더 열기  [0] 돌아가기')
+        print('\n[1] 계산 요약  [2] 항목 값 확인  [3] 그래프 그리기  [4] 결과 폴더 열기  [0] 돌아가기')
         choice = ask('결과 메뉴 > ')
         try:
             if choice == '0':
@@ -71,14 +105,36 @@ def explore(path):
                 names = choose_variables(ds)
                 if not names:
                     continue
-                statistics(ds, names)
-                if choice == '3':
-                    delta = ask('초기값 대비 변화량으로 표시? [y/N]: ').lower() == 'y'
-                    celsius = ask('온도 K를 섭씨로 표시? [Y/n]: ').lower() != 'n'
-                    dest = ds.path.parent / 'figures' / f'{ds.path.stem}_{datetime.now():%Y%m%d_%H%M%S}_{uuid4().hex[:6]}.png'
-                    print(f'그래프 저장: {plot_dataset(ds, names, dest, delta=delta, celsius=celsius)}')
-                    if ask('저장한 그래프 열기? [Y/n]: ').lower() != 'n':
-                        open_path(dest)
+                if choice == '2':
+                    statistics(ds, names)
+                    continue
+                time_range = choose_time_range(ds)
+                print('\n[1] 원래 값 (기본)')
+                print('[2] 계산 시작값에서 달라진 양')
+                print('[3] 0–1 정규화 (선택 구간의 항목별 최솟값 0, 최댓값 1)')
+                print('    값이 일정한 항목은 0에 표시합니다.')
+                print('[0] 돌아가기')
+                mode = ask('그래프 표시 방식 > ') or '1'
+                if mode == '0':
+                    continue
+                if mode not in ('1', '2', '3'):
+                    raise ValueError('표시 방식은 1, 2, 3 중에서 선택하세요.')
+                celsius = False
+                if mode != '3' and any(unit_of(ds, name) == 'K' for name in names):
+                    temp_unit = ask('온도 단위 [1] 섭씨 °C (기본) / [2] 켈빈 K > ') or '1'
+                    if temp_unit not in ('1', '2'):
+                        raise ValueError('온도 단위는 1 또는 2를 선택하세요.')
+                    celsius = temp_unit == '1'
+                line_mode = ask('그리기 방식 [1] 선과 점 (기본) / [2] 선만 그리기 > ') or '1'
+                if line_mode not in ('1', '2'):
+                    raise ValueError('그리기 방식은 1 또는 2를 선택하세요.')
+                filename = f'{ds.path.stem}_{datetime.now():%Y%m%d_%H%M%S}_{uuid4().hex[:6]}.png'
+                dest = plot_dataset(ds, names, ds.path.parent / 'figures' / filename,
+                                    delta=mode == '2', celsius=celsius, normalize=mode == '3',
+                                    time_range=time_range, line_only=line_mode == '2')
+                print(f'그래프 저장 위치\n  {dest}')
+                if ask('저장한 그래프를 열까요? [Enter] 열기 / [0] 건너뛰기 > ') in ('', '1'):
+                    open_path(dest)
             elif choice == '4':
                 open_path(ds.path.parent)
             else:
@@ -93,9 +149,11 @@ def browse_results():
         print('저장된 결과가 없습니다. 시나리오 계산을 먼저 실행하세요.')
         return
     for i, p in enumerate(paths, 1):
-        print(f'  {i:3d}. {p.relative_to(RESULTS)}')
-    raw = ask('결과 파일 번호 (공백=취소) > ')
-    if not raw:
+        kind = '주요 계산 결과' if p.name.endswith('_outputs.csv') else (
+            '전체 계산 상태' if p.name.endswith('_states.csv') else '계산 결과')
+        print(f'  [{i}] {kind} · {p.relative_to(RESULTS)}')
+    raw = ask('열어 볼 결과의 번호 (Enter 돌아가기) > ')
+    if raw in ('', '0'):
         return
     index = int(raw)
     if not 1 <= index <= len(paths):
@@ -240,7 +298,7 @@ def main(*, banner=True):
         while True:
             print('\n[1] 시나리오 폴더에서 선택·실행')
             print('[2] 시나리오 폴더 열기')
-            print('[3] 저장된 결과 조회·변수 검색·그래프')
+            print('[3] 저장된 결과 보기·그래프')
             print('[4] 합성 DAE 데모 (환경 점검용)')
             print('[0] 종료')
             choice = ask('HAMSTER > ')

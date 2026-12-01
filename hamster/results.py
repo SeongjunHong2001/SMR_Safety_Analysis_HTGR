@@ -4,10 +4,26 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+if __package__:
+    from .result_labels import COMMON_VARIABLES, event_label, variable_label
+else:
+    from result_labels import COMMON_VARIABLES, event_label, variable_label
+
+_LEGACY_UNITS = {
+    'core.power.P_total': 'W',
+    'p_sys': 'Pa',
+    'relief_valve.x': '1',
+    'rpv.T': 'K',
+    'sg.wall.T': 'K',
+    'sg.retained_secondary.T': 'K',
+}
 
 
 @dataclass
@@ -52,16 +68,37 @@ def unit_of(dataset: Dataset, name: str) -> str:
     unit = dataset.units.get(name)
     if unit:
         return unit
+    # Older result metadata omits some units, including reactor thermal power.
+    known_unit = _LEGACY_UNITS.get(name.split('[', 1)[0])
+    if known_unit:
+        return known_unit
     # Demo files have no metadata. Other unknown units remain explicit.
     if name.startswith('demo.'):
         return 'K' if name.endswith('_T_K') else 'W' if name.endswith('_W') else '?'
     return '?'
 
 
-def describe(dataset: Dataset) -> None:
-    print(f'\n파일: {dataset.path}')
+def matching_variables(dataset: Dataset, query: str) -> list[str]:
+    words = query.casefold().split()
+    units = {'K': '온도', 'Pa': '압력', 'kg/s': '유량', 'W': '열률 열전달 출력'}
+    names = list(dict.fromkeys((*COMMON_VARIABLES, *dataset.names)))
+    available = set(dataset.names)
+    matches = []
+    for name in names:
+        if name in available:
+            unit = unit_of(dataset, name)
+            searchable = f'{variable_label(name)} {name} {unit} {units.get(unit, "")}'.casefold()
+            if all(word in searchable for word in words):
+                matches.append(name)
+    return matches
+
+
+def describe(dataset: Dataset, *, brief=False) -> None:
+    print(f'\n결과 파일 {dataset.path}')
     print(f'변수 {len(dataset.names)}개 / 저장 시점 {len(dataset.time)}개 / '
-          f'{dataset.time[0]:g} ~ {dataset.time[-1]:g} s')
+          f'{dataset.time[0]:g} ~ {dataset.time[-1]:g}초')
+    if brief:
+        return
     if len(dataset.time) == 1:
         print('단일 시점 결과입니다. 시간 변화는 확인할 수 없습니다.')
     else:
@@ -80,7 +117,7 @@ def describe(dataset: Dataset) -> None:
         for event in m.get('events', []):
             at = event.get('fired_at')
             status = f'{at:g} s' if at is not None else '미발생'
-            print(f"이벤트: {event['name']} ({event['action']}) — {status}")
+            print(f"이벤트: {event_label(event['name'])} ({event['action']}) — {status}")
         print(f"보존 검사: {device_run['conservation_pass']} / 범위 검사: {device_run['range_pass']}")
     elif transient:
         for event in transient['events']:
@@ -112,18 +149,66 @@ def statistics(dataset: Dataset, names: list[str]) -> None:
     for name in names:
         v = dataset.values[:, dataset.names.index(name)]
         lo, hi = int(np.argmin(v)), int(np.argmax(v))
-        print(f'{name} [{unit_of(dataset, name)}]\n'
-              f'  initial={v[0]:.8g}, final={v[-1]:.8g}, change={v[-1]-v[0]:.6g}\n'
-              f'  min={v[lo]:.8g} @ {dataset.time[lo]:g}s, '
-              f'max={v[hi]:.8g} @ {dataset.time[hi]:g}s')
+        print(f'{variable_label(name)} [{unit_of(dataset, name)}]\n'
+              f'  처음 {v[0]:.8g} / 마지막 {v[-1]:.8g} / 변화량 {v[-1]-v[0]:.6g}\n'
+              f'  최솟값 {v[lo]:.8g} ({dataset.time[lo]:g}초) / '
+              f'최댓값 {v[hi]:.8g} ({dataset.time[hi]:g}초)')
+
+
+def _minmax(values: np.ndarray) -> np.ndarray:
+    # Scaling first also handles a range that would overflow when subtracting its extrema.
+    magnitude = float(np.max(np.abs(values)))
+    if magnitude == 0:
+        return np.zeros_like(values)
+    scaled = values / magnitude
+    lo, hi = scaled.min(), scaled.max()
+    if hi - lo <= 16 * np.finfo(float).eps:
+        return np.zeros_like(values)
+    return (scaled - lo) / (hi - lo)
+
+
+def parse_time_seconds(value: str) -> float:
+    """Read a time in seconds, minutes, or hours. A bare number means seconds."""
+    match = re.fullmatch(r'([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*(s|초|min|분|h|시간)?',
+                         value.strip().lower())
+    if match is None:
+        raise ValueError('시간은 숫자와 단위로 입력하세요. 예시 30초, 5분, 2시간')
+    number, unit = match.groups()
+    seconds = float(number) * {'min': 60, '분': 60, 'h': 3600, '시간': 3600}.get(unit, 1)
+    if not math.isfinite(seconds):
+        raise ValueError('유한한 시간값을 입력하세요.')
+    return seconds
+
+
+def time_window(dataset: Dataset, time_range=None) -> tuple[float, float, slice]:
+    """Validate optional bounds in seconds and select the saved samples between them."""
+    first, last = float(dataset.time[0]), float(dataset.time[-1])
+    start, end = (None, None) if time_range is None else time_range
+    start = first if start is None else float(start)
+    end = last if end is None else float(end)
+    if not (first <= start <= end <= last):
+        raise ValueError(f'{first} ~ {last}초 안에서 시작 시간과 끝 시간을 순서대로 입력하세요.')
+    left = int(dataset.time.searchsorted(start))
+    right = int(dataset.time.searchsorted(end, side='right'))
+    if left == right:
+        raise ValueError('이 구간에 저장된 시점이 없습니다. 시간 범위를 넓혀 주세요.')
+    return start, end, slice(left, right)
 
 
 def plot_dataset(dataset: Dataset, names: list[str], destination, *, show=False,
-                 celsius=False, delta=False) -> Path:
+                 celsius=False, delta=False, normalize=False, time_range=None, line_only=False) -> Path:
+    """Plot saved samples in the requested time range, with bounds given in seconds."""
     if not names or len(set(names)) != len(names):
         raise ValueError('Select one or more distinct variables')
     if any(name not in dataset.names for name in names):
         raise ValueError('Unknown variable in selection')
+    if delta and normalize:
+        raise ValueError('Choose either change from the initial value or normalization')
+    start, end, samples = time_window(dataset, time_range)
+    time_scale, time_unit = (3600, 'h') if end >= 7200 else (1, 's')
+    time = dataset.time[samples] / time_scale
+    if line_only and len(time) < 2:
+        raise ValueError('선만 그리려면 구간에 저장 시점이 두 개 이상 있어야 합니다.')
     try:
         import matplotlib
         if not show:
@@ -132,11 +217,15 @@ def plot_dataset(dataset: Dataset, names: list[str], destination, *, show=False,
         from matplotlib.ticker import ScalarFormatter
     except ImportError as exc:
         raise ValueError('Plotting requires: python -m pip install -r requirements.txt') from exc
-    groups = {}
-    for name in names:
-        unit = unit_of(dataset, name)
-        # Do not put quantities of unknown dimension on the same axis.
-        groups.setdefault(unit if unit != '?' else name, []).append(name)
+    line_style = {'marker': 'None'} if line_only else {
+        'marker': '.', 'markersize': 3, 'markevery': max(1, math.ceil(len(time) / 80)),
+    }
+    groups = {'normalized': names} if normalize else {}
+    if not normalize:
+        for name in names:
+            unit = unit_of(dataset, name)
+            # Keep unknown units separate in plots of physical values.
+            groups.setdefault(unit if unit != '?' else name, []).append(name)
     fig, axes = plt.subplots(len(groups), 1, squeeze=False,
                              figsize=(11, max(3.5, 3.2 * len(groups))), layout='constrained')
     try:
@@ -144,19 +233,31 @@ def plot_dataset(dataset: Dataset, names: list[str], destination, *, show=False,
             unit = unit_of(dataset, selected[0])
             plotted = []
             for name in selected:
-                v = dataset.values[:, dataset.names.index(name)].copy()
-                if celsius and unit == 'K':
-                    v -= 273.15
-                if delta:
-                    v -= v[0]
+                source = dataset.values[:, dataset.names.index(name)]
+                v = source[samples]
+                if normalize:
+                    v = _minmax(v)
+                elif delta:
+                    v = v - source[0]
+                elif celsius and unit == 'K':
+                    v = v - 273.15
                 plotted.append(v)
-                label = name.replace('T_fuel_max', 'T_compact_center_max')
-                ax.plot(dataset.time, v, marker='.', label=label)
-            display_unit = 'degC' if celsius and unit == 'K' else unit
-            ax.set_ylabel(('Change [' if delta else '[') + display_unit + ']')
-            ax.set_xlabel('Time [s]')
+                ax.plot(time, v, label=variable_label(name, korean=False), **line_style)
+            if normalize:
+                ylabel = 'Normalized (0–1)'
+            else:
+                display_unit = '°C' if celsius and unit == 'K' else unit
+                change = 'Change ' if delta else ''
+                ylabel = f'{change}[{display_unit}]'
+            ax.set_ylabel(ylabel)
+            ax.set_xlabel(f'Time [{time_unit}]')
+            if time_range is not None and start < end:
+                ax.set_xlim(start / time_scale, end / time_scale)
             ax.yaxis.set_major_formatter(ScalarFormatter(useOffset=False))
-            if delta:
+            if normalize:
+                ax.set_ylim(-0.03, 1.03)
+                ax.set_yticks([0, 0.25, 0.5, 0.75, 1])
+            elif delta:
                 ax.ticklabel_format(axis='y', style='sci', scilimits=(-3, 4), useOffset=False)
             else:
                 # A steady hold can vary at roundoff level. Do not magnify that
@@ -169,15 +270,28 @@ def plot_dataset(dataset: Dataset, names: list[str], destination, *, show=False,
                     ax.set_ylim(midpoint - minimum_span / 2, midpoint + minimum_span / 2)
             ax.grid(True, alpha=0.25)
             for event in (dataset.meta.get('event_transient') or {}).get('events', []):
-                ax.axvline(event['at_s'], color='gray', linestyle='--', linewidth=1,
-                           label=f"event {event['at_s']:g}s")
-                ax.axvline(event['at_s'] + event['duration_s'], color='gray', linestyle=':', linewidth=1)
+                at = event['at_s']
+                until = at + event['duration_s']
+                if start <= at <= end:
+                    ax.axvline(at / time_scale, color='gray', linestyle='--', linewidth=1,
+                               label=f'Input change starts ({at / time_scale:g} {time_unit})')
+                if start <= until <= end:
+                    ax.axvline(until / time_scale, color='gray', linestyle=':', linewidth=1,
+                               label=f'Input change ends ({until / time_scale:g} {time_unit})')
             for event in dataset.meta.get('events', []):
-                if event.get('fired_at') is not None:
-                    ax.axvline(event['fired_at'], color='gray', linestyle='--', linewidth=1,
-                               label=event['name'])
-            ax.legend(fontsize=8, loc='best')
-        fig.suptitle(dataset.path.stem + (' | change from initial value' if delta else ''))
+                at = event.get('fired_at')
+                if at is not None and start <= at <= end:
+                    ax.axvline(at / time_scale, color='gray', linestyle='--', linewidth=1,
+                               label=event_label(event['name'], korean=False))
+            ax.legend(fontsize=8, loc='upper left', bbox_to_anchor=(1, 1))
+        title = ' / '.join(str(dataset.meta.get(k) or '') for k in ('scenario', 'condition')).strip(' /')
+        if normalize:
+            title_suffix = 'Min–max normalization'
+        elif delta:
+            title_suffix = 'Change from initial value'
+        else:
+            title_suffix = ''
+        fig.suptitle(' | '.join(filter(None, (title or dataset.path.stem, title_suffix))))
         destination = Path(destination).resolve()
         if destination.suffix.lower() not in {'.png', '.svg', '.pdf'}:
             raise ValueError('Plot extension must be .png, .svg or .pdf')
@@ -191,31 +305,43 @@ def plot_dataset(dataset: Dataset, names: list[str], destination, *, show=False,
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='Inspect and plot HTGR saved time histories')
-    parser.add_argument('file', help='states.csv, outputs.csv or meta.json')
-    parser.add_argument('--list', action='store_true', help='list matching variables')
-    parser.add_argument('--filter', default='', help='case-insensitive variable substring')
-    parser.add_argument('--variables', nargs='+', help='exact CSV column names')
-    parser.add_argument('--save', help='PNG, SVG or PDF destination')
-    parser.add_argument('--show', action='store_true', help='open the graph window')
-    parser.add_argument('--celsius', action='store_true')
-    parser.add_argument('--delta', action='store_true', help='plot change from initial value')
+    parser = argparse.ArgumentParser(description='저장한 HTGR 계산 결과 보기 및 그래프 저장')
+    parser.add_argument('file', help='결과 CSV 또는 판정 JSON 파일')
+    parser.add_argument('--list', action='store_true', help='그래프 변수 목록 표시')
+    parser.add_argument('--filter', default='', help='변수 검색어 (예시 연료 온도, p_sys)')
+    parser.add_argument('--variables', nargs='+', help='목록의 괄호 안에 표시된 CSV 변수명')
+    parser.add_argument('--save', help='그래프를 저장할 PNG, SVG 또는 PDF 경로')
+    parser.add_argument('--show', action='store_true', help='그래프 창 열기')
+    parser.add_argument('--celsius', action='store_true', help='온도를 섭씨로 표시')
+    parser.add_argument('--start', help='그래프 시작 시간 (예시 30s, 2h)')
+    parser.add_argument('--end', help='그래프 끝 시간 (예시 60s, 10h)')
+    parser.add_argument('--line-only', action='store_true', help='점 없이 선만 표시')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--delta', action='store_true', help='초기값 대비 변화량 표시')
+    mode.add_argument('--normalize', action='store_true', help='변수별 최솟값 0, 최댓값 1로 정규화')
     args = parser.parse_args(argv)
     try:
         ds = read_dataset(args.file)
         describe(ds)
         if args.list:
-            for name in ds.names:
-                if args.filter.lower() in name.lower():
-                    print(f'  {name} [{unit_of(ds, name)}]')
+            for name in matching_variables(ds, args.filter):
+                print(f'  {variable_label(name)} [{unit_of(ds, name)}] ({name})')
         if args.variables:
             if any(name not in ds.names for name in args.variables):
                 raise ValueError('Unknown variable; use --list to inspect available names')
             statistics(ds, args.variables)
             dest = args.save or ds.path.parent / 'figures' / (ds.path.stem + '.png')
-            print(f'Graph: {plot_dataset(ds, args.variables, dest, show=args.show, celsius=args.celsius, delta=args.delta)}')
-        elif args.save or args.show:
-            raise ValueError('--save/--show requires --variables')
+            time_range = None
+            if args.start is not None or args.end is not None:
+                start = parse_time_seconds(args.start) if args.start is not None else None
+                end = parse_time_seconds(args.end) if args.end is not None else None
+                time_range = (start, end)
+            path = plot_dataset(ds, args.variables, dest, show=args.show, celsius=args.celsius,
+                                delta=args.delta, normalize=args.normalize, time_range=time_range,
+                                line_only=args.line_only)
+            print(f'그래프 저장 위치 {path}')
+        elif args.save or args.show or args.start is not None or args.end is not None or args.line_only:
+            raise ValueError('그래프 옵션을 사용하려면 --variables로 표시할 항목을 지정하세요.')
         return 0
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f'Result error: {exc}', file=__import__('sys').stderr)

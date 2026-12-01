@@ -51,6 +51,111 @@ def test_graph_separates_units_and_retains_real_times(tmp_path, monkeypatch):
     assert out.read_bytes().startswith(b'\x89PNG')
 
 
+def test_normalized_graph_overlays_units_and_aligns_events(tmp_path, monkeypatch):
+    from matplotlib.figure import Figure
+
+    path = make_data(tmp_path, '0,300,10\n3600,310,14\n7200,320,12\n')
+    ds = read_dataset(path)
+    ds.meta['events'] = [{'name': 'sg_isolation', 'fired_at': 3600.0}]
+    captured = {}
+    save = Figure.savefig
+
+    def inspect(fig, *args, **kwargs):
+        captured['axes'] = fig.axes
+        return save(fig, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, 'savefig', inspect)
+    plot_dataset(ds, ['T', 'Q'], tmp_path / 'normalized.png', normalize=True)
+    ax, = captured['axes']
+    t_line, q_line, event_line = ax.lines
+    np.testing.assert_allclose(t_line.get_xdata(), [0, 1, 2])
+    np.testing.assert_allclose(t_line.get_ydata(), [0, 0.5, 1])
+    np.testing.assert_allclose(q_line.get_ydata(), [0, 1, 0.5])
+    np.testing.assert_allclose(event_line.get_xdata(), [1, 1])
+    assert ax.get_xlabel() == 'Time [h]'
+    assert ax.get_ylabel() == 'Normalized (0–1)'
+    assert event_line.get_label() == 'Steam-generator secondary isolation'
+    np.testing.assert_allclose(ds.values[:, 0], [300, 310, 320])
+
+
+@pytest.mark.parametrize(
+    ('mode', 'expected'),
+    [('normalize', [0, 0.5, 1]), ('delta', [-500, -450, -400])],
+)
+def test_plot_uses_requested_range_and_line_only_style(tmp_path, monkeypatch, mode, expected):
+    from matplotlib.figure import Figure
+
+    ds = read_dataset(make_data(tmp_path, '0,800,0\n0.2,300,1\n2,350,2\n5,400,3\n7200,900,4\n'))
+    ds.meta['events'] = [
+        {'name': 'sg_isolation', 'fired_at': 0.0},
+        {'name': 'scram_insertion_start', 'fired_at': 1.0},
+    ]
+    ds.names[0] = 'core.solid.T_fuel_max'
+    ds.units[ds.names[0]] = ds.units.pop('T')
+    captured = {}
+    original = Figure.savefig
+
+    def inspect(fig, *args, **kwargs):
+        captured['ax'] = fig.axes[0]
+        return original(fig, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, 'savefig', inspect)
+    plot_dataset(ds, [ds.names[0]], tmp_path / 'window.png', time_range=(0.1, 5.5), line_only=True,
+                 **{mode: True})
+    ax = captured['ax']
+    data, event = ax.lines
+    assert ax.get_xlim() == pytest.approx((0.1, 5.5))
+    assert ax.get_xlabel() == 'Time [s]'
+    assert data.get_label() == 'Peak fuel temperature (compact center)'
+    assert data.get_marker() == 'None' and data.get_linestyle() == '-'
+    np.testing.assert_allclose(data.get_xdata(), [0.2, 2, 5])
+    np.testing.assert_allclose(data.get_ydata(), expected)
+    assert event.get_label() == 'Control rod insertion starts'
+
+
+@pytest.mark.parametrize('bounds', [(-1, 1), (0, 3), (2, 1), (0.3, 0.5)])
+def test_plot_rejects_invalid_or_empty_time_range(tmp_path, bounds):
+    ds = read_dataset(make_data(tmp_path))
+    with pytest.raises(ValueError):
+        plot_dataset(ds, ['T'], tmp_path / 'invalid.png', time_range=bounds)
+
+
+def test_normalization_of_constant_and_extreme_values(tmp_path, monkeypatch):
+    from matplotlib.figure import Figure
+
+    ds = read_dataset(make_data(tmp_path, '0,300,-1e308\n1,300,1e308\n'))
+    captured = {}
+    original = Figure.savefig
+
+    def inspect(fig, *args, **kwargs):
+        captured['lines'] = fig.axes[0].lines
+        return original(fig, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, 'savefig', inspect)
+    plot_dataset(ds, ['T', 'Q'], tmp_path / 'constant.png', normalize=True)
+    np.testing.assert_array_equal(captured['lines'][0].get_ydata(), [0, 0])
+    np.testing.assert_array_equal(captured['lines'][1].get_ydata(), [0, 1])
+
+
+def test_result_menu_searches_in_korean_and_saves_normalized_graph(tmp_path, monkeypatch, capsys):
+    from hamster.terminal import explore
+
+    path = tmp_path / 's2_outputs.csv'
+    path.write_text('time_s,core.solid.T_fuel_max,core.power.P_total\n0,300,100\n1,400,140\n5,500,180\n',
+                    encoding='utf-8')
+    answers = iter(['3', '연료 온도', '1', '10초, 1분', '0초, 2초', '3', '2', '0', '0'])
+    monkeypatch.setattr('builtins.input', lambda _prompt: next(answers))
+    explore(path)
+
+    text = capsys.readouterr().out
+    assert '최고 연료 온도' in text
+    assert '0–1 정규화' in text
+    assert '선택 가능한 시간 범위 0.0 ~ 5.0초' in text
+    assert '안에서 시작 시간과 끝 시간' in text
+    image, = (tmp_path / 'figures').glob('*.png')
+    assert image.read_bytes().startswith(b'\x89PNG')
+
+
 def test_nearly_constant_absolute_plot_does_not_magnify_roundoff(tmp_path, monkeypatch):
     from matplotlib.figure import Figure
     captured = {}
