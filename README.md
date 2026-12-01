@@ -7,6 +7,23 @@ MHTGR-350의 헬륨 유동과 고체 온도 변화를 계산하는 프로그램�
 
 Python 3.10 이상이 필요하다. 프로젝트 최상위 폴더에서 실행한다. 패키지 설치와 실행에는 같은 Python 환경을 사용한다.
 
+### GitHub Codespaces (Linux)
+
+Codespace에서 저장소를 연 뒤 **Terminal → New Terminal**로 터미널을 열고, 아래 명령을 프로젝트 최상위 폴더에서 실행한다. Codespaces의 Python 3 환경을 사용하며, 별도의 `apt` 패키지는 필요하지 않다.
+
+```bash
+python3 --version
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python main.py
+```
+
+`python3 --version`이 3.10 이상인지 확인한다. 의존성 설치가 끝나면 `python main.py`가 HAMSTER 메뉴를 연다. 새 터미널을 열 때는 프로젝트 폴더에서 `source .venv/bin/activate`를 다시 실행한 다음 앱을 실행한다. 메뉴에서 **[1] 시나리오 폴더에서 선택·실행**을 고를 수 있다. 명령줄 실행 옵션은 아래 예시와 `python main.py --help`를 참고한다.
+
+가상환경 생성 시 `venv` 모듈이 없다는 오류가 나면 Linux 배포판의 Python 가상환경 패키지(예: Debian/Ubuntu의 `python3-venv`)를 설치한 뒤 `python3 -m venv .venv`부터 다시 실행한다.
+
 ```text
 python -m pip install -r requirements.txt
 python main.py
