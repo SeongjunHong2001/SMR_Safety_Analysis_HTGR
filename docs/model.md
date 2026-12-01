@@ -124,42 +124,68 @@ K나 열전달계수를 맞출 때 사용한 목표값과 일치하는 것만으
 `--resume`은 코드·입력이 같은 기록만 재사용한다. 위 기록을 이후 코드 전체의 검증 결과로 보지 않는다.
 
 위 시험은 시간 간격과 허용오차의 영향에 대한 확인이다. 노심 등의 계산 구간 수를 늘려도 결과가 일정해지는지 추가로 확인해야 하며, 독립 실험 비교도 남아 있다.
-사고 해석에는 붕괴열·순환기 감속·저유량 유동 등에 대한 모델과 검증 자료도 더 필요하다.
+사고 해석에서는 아래 과도 모델을 사용한다. 장시간 저유량 계산과 독립 사고 자료 비교가 남아 있다.
 비교 자료의 출처와 조건은 [자료 목록](../data/validation/benchmark/manifest.yaml)에 있다.
 
-## 과도 모델 (코드 검증 단계, 2026-11-30)
+## 과도 모델
 
 S0 정상상태 위에 과도 해석 모델을 붙였다. 모델은 시나리오 조건에서 고르며 모두 같은 순서로 계산한다.
 builder 조립 → 정상 초기화 → 과도 시스템으로 이전 → 사건·꺾임점마다 재시작 적분 → 보존·범위 판정 → 결과 파일.
 
-- **코드 완성**: 아래 모델은 모두 이 순서로 조립·계산된다 (`tests/transient`, 대표 사례 8개).
-- **자료 검증**: 아직 아니다. 문헌 기반 추정값은 `config/assumptions/mhtgr350_literature_estimates.yaml`로 적용한다.
-  기존 시험 전용 합성 입력은 코드 회귀시험용으로 유지한다. 어느 입력도 독립 실험에 대한 검증 완료를 뜻하지 않는다.
-  결과 메타데이터의 `verification_status`가 이 둘을 나눠 적는다.
+`tests/transient`에서 장치 모델, 사건 처리, 보존 및 대표 조건의 조립을 검사한다.
+문헌 기반 추정값은 `config/assumptions/mhtgr350_literature_estimates.yaml`로 적용한다.
+시험용 합성 입력은 코드 회귀시험에 쓴다. 현재 결과의 `verification_status.data_validated`는 `false`이며 독립 자료 비교가 남아 있다.
+
+### 우선 검토 사례
+
+| 검토 대상 | 조건 | 장치 사건과 모델 선택 |
+| --- | --- | --- |
+| 감압 전도냉각(DCC) 초기 응답 | `break_depressurization` | 하부 플레넘 파단으로 헬륨 방출. 1초에 순환기 트립, 2초에 스크램 |
+| 가압 전도냉각(PCC) 초기 응답 | `natural_circulation` | 파단 경계 없이 주계통 재고 유지. 열린 MLSV 조건에서 1초 트립 및 1~6초 핵분열 출력 램프 적용 후 주루프 자연순환 계산 |
+| 강제유량 감소·상실(LOFC) 응답 | `circulator_trip` | 관성 코스트다운과 MLSV 체크밸브를 사용. 유량이 125 kg/s 아래로 내려가면 0.5초 뒤 점동특성 스크램 |
+
+세 조건은 `steady_state/system_loop`에서 시작한다. SG-0은 정상에서 맞춘 열전달계수와 고정 수온을, RCCS-0은 고정 온도 경계를 사용한다.
+PCC·DCC 조건은 이 열제거 경계에서의 초기 응답을 다룬다. 장시간 전도냉각에서 최고온도와 발생 시각을 평가하려면 열제거 경계 보완과 독립 자료 비교가 필요하다.
+파단 모델의 질량 유량은 방출 방향을 계산한다. 방출 후 공기 유입의 모델 범위는 [제외 항목](#이번-구현에서-제외한-것)을 참고한다.
+
+문헌·공학 추정 입력과 S0 압력손실 보정을 사용한 기존 검산 기록이다.
+
+| 조건 | 기본 종료 | 판정까지 확인한 시간 | 최대 상대 질량 오차 | 최대 상대 에너지 오차 |
+| --- | ---: | ---: | ---: | ---: |
+| `break_depressurization` | 300 s | 120 s | 1.23e-5 | 4.48e-5 |
+| `natural_circulation` | 430 s | 430 s | 2.08e-5 | 4.89e-5 |
+| `circulator_trip` | 300 s | 300 s | 2.86e-6 | 3.00e-5 |
+
+순환기 트립 검산에서 저유량은 3.96초에 검출됐고 스크램은 4.46초에 발생했다.
+파단의 기본 종료 시각 300초는 설정값이다. 연장 시도는 약 339초까지 전진한 기록이 있으나 판정까지 완료한 구간은 표의 120초다.
+자연순환 600초 연장 시도는 구간당 수용 스텝을 650개로 제한한 조건에서 약 481.7초에 종료됐다.
 
 ### 실행
 
 ```text
-python main.py --transient transient_cases --condition power_change --assumptions config/assumptions/mhtgr350_literature_estimates.yaml --calibration config/calibration/s0_pressure_loss_K.yaml
-python scripts/run_transient_cases.py --sensitivity
+python main.py --transient transient_cases --condition circulator_trip --assumptions config/assumptions/mhtgr350_literature_estimates.yaml --calibration config/calibration/s0_pressure_loss_K.yaml
+python scripts/run_transient_cases.py break_depressurization natural_circulation circulator_trip --assumptions config/assumptions/mhtgr350_literature_estimates.yaml
 ```
 
-두 번째 명령은 대표 사례 8개와 dt·격자 민감도를 계산한다.
-결과는 `output/results/<시나리오>_<조건>_{states,outputs}.csv`와 `_meta.json`이다.
+첫 명령은 단일 조건을 실행해 `output/results/<시나리오>_<조건>_{states,outputs}.csv`와 `_meta.json`을 저장한다.
+두 번째 명령은 지정한 세 조건만 실행해 `output/transient_cases/`에 결과와 `summary.json`, `summary.md`를 저장한다.
+배치에서 `--assumptions`를 생략하면 회귀시험용 합성 입력을 사용한다. `--sensitivity`는 출력 변화 사례의 시간 간격·배관 격자 비교를 추가한다.
 `meta.json`에는 활성 모델, 단순화(`model_assumptions`), 제외(`exclusions`), 단열 열구조체와 근거, 입력 파일 해시·지문·[가정]·보정,
 정상→과도 보정값, 사건 발생 시각, 구간 통계, 보존 오차, 범위 검사, 판정, 검증 상태가 들어간다.
 
 ### 과도 시나리오 형식
 
-`config/scenarios/transient_cases.yaml`을 참고한다. 과도 조건은 S0 조건을 이어받는다.
+`config/scenarios/transient_cases.yaml`을 참고한다. 과도 조건은 S0 초기조건을 이어받고 평가 한계는 조건별로 지정한다.
 
 | 키 | 뜻 |
 | --- | --- |
 | `initial_condition` | 정상 초기화 조건 (`steady_state/system_loop`). K 보정 지문·기준 조건도 이것 |
 | `overrides` | S0 조건 위에 깊게 덮어쓸 모델 선택·경계 신호 |
 | `end_time_s` | 종료 시각 |
-| `events` | `{name, action, time_s}` 또는 `{name, action, trigger: {output, below/above}, delay_s}` |
-| `solution.transient` | `rtol, atol, dt_initial_s, max_step_s, max_order, newton_rtol/atol, jacobian_reuse` |
+| `events` | 지정 시각 또는 출력 임계값으로 발생하는 사건. `delay_s`와 `required`를 선택할 수 있다 |
+| `acceptance` | 해당 조건의 온도 등 계산량 상한 |
+| `conservation_acceptance` | 해당 조건의 최대 상대 수지 오차 한계 |
+| `solution.transient` | `rtol, atol, dt_initial_s, max_step_s, max_order, max_steps, newton_rtol/atol, jacobian_reuse`. 조건별 `transient_solution`으로 덮어쓴다 |
 
 신호 형식(`system/signals.py`)은 상수, `step`, `ramp`, `table`(linear/step/loglog), `exponential`이다.
 기울기가 꺾이는 시각(breakpoint)마다 적분을 끊고 다시 시작한다.
@@ -174,7 +200,7 @@ python scripts/run_transient_cases.py --sensitivity
 | 온도 피드백 (연료·감속재·반사체) | 같음 | `feedback_excluded` | PSID 계수 [원문·계산 근사], 대표온도 = 출력 가중 컴팩트·블록, 체적 가중 반사체 |
 | 정상 임계 초기화 | 같음 | — | 정상해 대표온도를 기준온도로 (ρ_fb = 0), ρ_ext(0) = 0 요구 |
 | 스크램 | 같음 | 사건 `core.power.scram` | 반응도 9 %Δρ [원문 PSID 15장 가정], 삽입 시간 **null** |
-| 핵분열·붕괴열 분리 | 같음 | `specified_total` ↔ `fission_plus_decay`, `decay_source: groups/external_history`, `fission_fraction`, `decay_heat_scale`, `operating_history` | PSID Table 4.2-15 11군 맞춤 (최대 2.5 %), 10 s 미만 외삽 |
+| 핵분열·붕괴열 분리 | 같음 | `specified_total` ↔ `fission_plus_decay`, `decay_source: groups/external_history`, `fission_fraction`, `decay_heat_scale`, `operating_history` | PSID Table 4.2-15 비음 최소제곱 맞춤. 후보 11군 중 양의 계수 8군 사용 (최대 약 2.5 %), 10 s 미만 외삽 |
 | 순환기 성능곡선·관성 | `models/compressor/compressor.py` | `circulator.boundary_type: prescribed_mass_flow/speed/inertia`, `heat_model: cubic_similarity/shaft_power`, `drive_signal`, `speed_signal` | 정격 효율 0.805 [계산], 곡선 c0–c2·토크 b0–b2·관성 **null** (M09) |
 | 밸브 (체크·차단·제어) | `models/valve/valve.py` | `mlsv: open/check_valve`, SCS `slsv_demand` | MLSV·SLSV 수치 **null** |
 | 릴리프 밸브 | `models/boundary/boundary.py` | `relief_valve` | 설정압 7.18 MPa [원문 참고값], 면적·대역 입력 |
@@ -209,15 +235,20 @@ SG 2차측 물·증기 유동과 상변화는 계산 범위에 포함하지 않�
 - **정상→과도**: 정상 시스템의 보정 미지수(SG-0 U, SG-R h_ref, 순환기 speed0·drive_torque0, 반응도 기준온도, 우회 K_cal)를
   `builder.steady_parameters`가 모아 과도 시스템에 고정값으로 넘긴다. 과도 residual에서 정상 열·수력 상태를 다시 확인한다. 유한 운전 이력의 붕괴열 군은 일치 초기 변화율을 구한다.
   사건 실행기(`steady_then_transient`)도 같은 보정값을 쓴다.
-- **재시작**: 신호 꺾임점·사건마다 미분 상태(저장 열·질량·회전 속도·개도·선행핵)를 유지하고, 대수 상태와 변화율을 일치 초기화로 다시 푼다.
+- **재시작**: 신호 꺾임점·사건마다 미분 상태(저장 열·질량·회전 속도·개도·선행핵)를 유지하고, 직전 도함수를 초기 추정값으로 대수 상태와 변화율을 다시 푼다.
   불연속 직후 큰 첫 residual에서 Newton이 느슨하게 멈추지 않도록 직전 해에서 다시 시작해 절대 기준을 맞춘다.
 - **조건 사건**: 수용 스텝에서 교차를 찾고, 직전 수용점에서 선형 보간 교차 시각까지 다시 적분한 뒤 지연(delay_s) 후 적용한다.
 - **희소 Jacobian 패턴**: 초기점과 상태 척도 × 1e-3으로 흔든 일반점의 유한차분 패턴 합집합을 쓴다.
   초기 추정의 균일 엔탈피에서 ∂(에너지)/∂ṁ = 0이 되어 빠지던 항을 잡는다. 장치 블록 전체를 채우는 구조 패턴
   (`SystemAssembly.block_sparsity`)은 노심 287개 상태 블록이 꽉 차 S0 폐루프에서 색 수가 19 → 380으로 늘어 쓰지 않는다.
-  builder가 `system.jacobian_sparsity`를 선언하면 그 패턴이 우선한다.
+  유량 자유 과도에는 모든 유량을 0으로 둔 점도 표본에 넣어 순·역류 방향의 스텐실을 포함한다.
+  파단·릴리프·체크밸브는 초기 상태에서 비활성인 압력·엔탈피 의존성을 선언한다.
+  정격의 5 % 이하에서 Newton 실패가 나면 직전 수용 상태를 표본에 더해 갱신된 패턴으로 같은 스텝을 재시도한다.
+  재탐색은 수용 스텝 25개 간격으로 제한하며 builder가 구조 패턴을 지정하면 그 패턴을 사용한다.
 - **수정 Newton (Jacobian 재사용)**: 반복 행렬 LU를 cj 변화 ±40 % 이내에서 재사용하고 DASSL 보정 계수 2/(1 + cj/cj_G)를 곱한다.
-  수렴이 느리면 갱신한다. 대표 사례에서 약 5배 빠르다. `solution.transient.jacobian_reuse: false`로 끌 수 있다.
+  재사용 및 갱신 보정이 실패하면 새 행렬을 쓰는 감쇠 Newton으로 같은 간격을 한 번 더 시도한다.
+  유효하지 않은 시도 상태는 수치 실패로 처리해 간격을 줄이고 재시도한다.
+  `solution.transient.jacobian_reuse: false`로 재사용을 끌 수 있다.
 - **정상 밸브·제어기 식**: 정상 시스템은 평형식 x − x_t = 0을 쓴다. ẏ = 0에서 tanh 포화로 Jacobian 행이 0이 되는 것을 막는다.
 - **유체 관성**: 면 유량을 모두 미분 상태로 두면 저마하수 질량식이 미분 상태끼리를 묶어 지수 2가 된다.
   그래서 계통 그래프의 독립 루프 수만큼만 루프 유량을 미분 상태로 둔다 (`system/inertia.py`).
@@ -246,7 +277,8 @@ Component에 선택 메서드를 더했다. 기존 메서드와 residual 계약�
   물 유입이면 성분 수지도 계산한다.
 - 범위 검사 (`validation/range_checks.py`): He p·T, 흑연 c_p·k 표 온도, 노심 Re(층류 구간은 정보), 순환기 속도 비,
   RCCS-1 공기 온도, 붕괴열 맞춤 시간(정보), 반응도 < β, 혼합 기체 희박 한계.
-- 판정: acceptance(시간 최대값) + 보존(질량 1e-4, 에너지 끝 1e-3) + 범위(위반 없음).
+- 판정에는 조건별 온도 최대값, 전 이력의 질량·에너지·성분 최대 수지 오차, 물성 적용 범위와 필수 사건의 발생을 사용한다.
+  기본 상대 수지 한계는 질량 1e-4, 에너지 1e-3, 성분 1e-3이다. 성분 수지는 조성 모델을 사용할 때 적용한다.
 
 ### 이번 구현에서 제외한 것
 
@@ -254,7 +286,7 @@ Component에 선택 메서드를 더했다. 기존 메서드와 residual 계약�
 | --- | --- |
 | 대체 상태방정식 (실기체 He EOS) | R1 이상기체만. 6.4 MPa·250–1000 °C에서 압축인자 ≈ 1.00–1.01 (참고) |
 | 다중 상관식 선택 | McEligot(He 대류)·Churchill(마찰)만. 관군 cross flow 상관식 제외 (SG-R) |
-| 해법 대체 (pseudo-transient, Newton 실패 시 다른 해법) | 희소 Newton·DASSL만. 실패하면 원인·위치를 적고 멈춘다 |
+| 해법 대체 (pseudo-transient 등) | 희소 Newton·DASSL을 사용하며 감쇠 보정과 시간 간격 재시도를 지원한다 |
 | SG 2차측 물·증기 유동·상변화 | SG-0 일정 온도 물 / SG-R 관벽 온도 경계 |
 | 국부 조성 차이 (물 유입) | 전역 균일 조성 근사 |
 | 공기 침입 (파단 역류) | 파단 유량은 방출만 |
@@ -327,7 +359,7 @@ Fb=Fc=1, 반응 질량 고정, 균일 조성·대표 흑연 온도는 추가 모
 
 문헌·공학 추정 파일은 46개 입력을 채운다. `power_change`, `circulator_trip`, `natural_circulation`, `valve_cycle`,
 `scs_start`, `break_depressurization`, `water_ingress`, `feature_matrix`의 필수 입력 검사와 정상 조립의 식·미지수 수 일치를 확인했다.
-2026-12-01 수치 실행 결과는 다음과 같다. 자료 검증 완료 판정은 하지 않는다.
+아래는 문헌 추정 입력을 처음 적용했을 때의 기록이다. 우선 세 조건의 후속 기록은 [우선 검토 사례](#우선-검토-사례)에 있다.
 네 층 두께 추정 추가 전에는 Git에서 관리하는 자동시험과 새 시험을 분할 실행해 **377 passed, 1 skipped**를 확인했다.
 두께 추정 추가 후 관련 시험은 **17 passed**다. 입력 누락 보고, 정격점 부호, 밸브 폐쇄 손실 환산, 고도·열용량 환산,
 LH SI 속도·수소 억제·질량/열 원천, 공동 경계 조립과 H-451 고온 제한을 검사한다.
@@ -347,9 +379,9 @@ LH SI 속도·수소 억제·질량/열 원천, 공동 경계 조립과 H-451 �
 
 | 항목 | 현상 | 다음 단계 |
 | --- | --- | --- |
-| 장시간 저유량 구간 수치 정체 | 파단 사례 약 321 s(p ≈ 0.9 MPa, 주 유량 < 1 kg/s)부터 스텝이 1e-2 s로 줄고 수정 Newton이 반복 실패. 자연순환·SCS 기동도 수백 s 이후 같은 양상. 대표 사례는 300 s까지로 줄였다 | 매끄러운 상류 가중·\|ṁ\| 근사의 ε(현재 공칭 유량 × 1e-4)과 저유량 열전달 천이의 기울기를 점검, 저유량 전용 스텝 제어, 블록 구조 Jacobian 패턴과 비교 |
-| 물 유입 질량 오차의 시간 간격 의존 | 국부 질량식의 연쇄법칙형 ρ_w ẇ 항이 ρ ∝ 1/R_mix 곡률로 Δw² 오차를 쌓는다 (최대 스텝 20 s에서 2.6e-4 → 1 s에서 1.2e-5) | 보존형 질량 상태(체적별 M) 도입 또는 주입 중 스텝 제한 유지 |
-| SCS 실제 기동 시각 | S1b는 트립 후 5–7.5 min 기동인데 대표 사례는 정체 문제로 60 s에 기동 | 정체 해결 후 원래 시각으로 |
+| 장시간 저유량 구간 | 파단과 자연순환을 연장하면 작은 스텝이 반복된다. 조건별 검산 시간은 [우선 검토 사례](#우선-검토-사례)에 있다 | 장시간 냉각 구간의 수렴 및 허용오차·격자 민감도 확인 |
+| 물 유입 질량 오차의 시간 간격 의존 | 국부 질량식의 연쇄법칙형 ρ_w ẇ 항이 Δw² 오차를 쌓는다. 주입 사례에는 최대 스텝 1 s를 사용한다 | 보존형 질량 상태의 도입 검토 |
+| SCS 기동 | 트립 300 s 후 SLSV를 열고 10 s 뒤 60 s 유량 램프를 적용한다. 지정 유량의 SCS 모델로 600 s 계산을 통과했다 | 장치 성능 자료와 열제거 시계열 비교 |
 
 ## Word·Excel 관리
 
@@ -364,9 +396,10 @@ Word·Excel 문서, 생성 이력 JSON, 내부 검토 자료, 문서 생성·검
 ## 사건·판정과 초기화 규칙
 
 조건 사건은 매 수용 스텝에서 검사하고, 교차 시각을 보간해 직전 수용점에서 다시 적분한 뒤 처리한다.
-지연이 있는 보호 사건과 같은 스텝에서 검출된 여러 사건은 발생 시각순으로 처리한다.
+지연 사건은 발생 시각순으로 처리한다. 종료 시각을 포함해 같은 시각에 연쇄 발동하는 보호 사건을 확인한다.
+입력이 불연속이면 직전 구간은 좌극한까지 적분하고, 사건과 새 입력을 적용한 대수 상태를 다시 계산한다.
 교차 시각의 정확도는 계산 간격과 허용오차의 영향을 받는다.
-판정과 범위 검사는 모든 수용 계산점을 사용하며, CSV 출력 간격으로 판정 이력을 줄이지 않는다.
+판정과 범위 검사는 수용 계산점 및 불연속 시각 양쪽을 사용한다.
 알 수 없는 판정 항목과 유한하지 않은 한계값은 실행 전에 거부한다.
 
 유한 운전 이력의 붕괴열 군에는 일치 초기 변화율을 구한다.
@@ -374,8 +407,10 @@ Word·Excel 문서, 생성 이력 JSON, 내부 검토 자료, 문서 생성·검
 현열 에너지 수지에서 화학에너지로 전달된 열을 별도 항으로 기록한다.
 등온 정체 공간의 벽 열량에는 조성 변화에 따른 엔탈피·밀도 변화 항을 포함한다.
 
-물 유입 성분 수지는 별도로 기록한다. 시간 간격에 따른 질량·성분 오차와 장시간 저유량 정체는
-앞 절의 미해결 항목으로 유지한다.
+물 유입 성분 수지는 좌극한 유량으로 적분한 진단값을 기록하고 판정에 반영한다.
+가압·감압 냉각의 RPV 참고 한계는 각각 698.15 K와 803.15 K이며, 1873.15 K를 컴팩트 중심온도 검산 한계로 적용한다.
+한계의 출처는 [ANL MHTGR 사고 모델 평가](https://publications.anl.gov/anlpubs/2007/08/59659.pdf#page=30)다.
+조건별 `comparison`은 참고값으로 보고한다. 독립 실험 비교가 구현될 때까지 자동 `data_validated` 판정은 false다.
 
 ## 변수·방정식 기준표
 
