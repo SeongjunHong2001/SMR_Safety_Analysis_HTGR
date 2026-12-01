@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from hamster.results import describe, plot_dataset, read_dataset, statistics, unit_of
 from solvers import IntegrationFailure
-from system.scenarios import discover_scenarios, result_prefix, scenario_directory
+from system.scenarios import discover_scenarios, result_prefix, scenario_directory, terminal_file_list
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / 'output' / 'results'
@@ -156,25 +156,34 @@ def execute(entry, condition):
     scenario = Path(entry.filename).with_suffix('').as_posix()
     prefix = result_prefix(scenario, condition)
     run_dir = RESULTS / f'{datetime.now():%Y%m%d_%H%M%S}_{prefix}_{uuid4().hex[:6]}'
-    command = [sys.executable, '-u', str(ROOT / 'main.py'), '--scenario', entry.filename,
+    solution = entry.data['solution']
+    device_transient = solution['method'] == 'transient'
+    runner = '--transient' if device_transient else '--scenario'
+    command = [sys.executable, '-u', str(ROOT / 'main.py'), runner, entry.filename,
                '--condition', condition, '--output-dir', str(run_dir), '--no-banner']
-    calibration_files = ((entry.data.get('terminal') or {}).get('calibration_files') or {}).get(condition, [])
-    if isinstance(calibration_files, str):
-        calibration_files = [calibration_files]
-    if not isinstance(calibration_files, list) or any(not isinstance(p, str) for p in calibration_files):
-        raise ValueError('terminal.calibration_files.<condition> must be a path or a list of paths')
+    terminal = entry.data.get('terminal') or {}
+    assumption_files = terminal_file_list(terminal.get('assumption_files', []), 'terminal.assumption_files')
+    for filename in assumption_files:
+        command += ['--assumptions', filename]
+    calibration_files = terminal_file_list(terminal.get('calibration_files', {}).get(condition, []),
+                                           'terminal.calibration_files.<condition>')
     if calibration_files:
         calibrated = ask(f'보정 파일 적용? {", ".join(calibration_files)} [Y/n]: ').lower() != 'n'
         if calibrated:
             for filename in calibration_files:
                 command += ['--calibration', filename]
-    hold = (entry.data.get('solution') or {}).get('hold_transient')
-    hold_text = f"{hold.get('t_end_s', '?')}초 유지" if isinstance(hold, dict) else '유지 계산 없음'
-    event_config = (entry.data.get('solution') or {}).get('transient')
-    if event_config:
-        hold_text += f" → 이벤트 과도 {event_config['t_end_s']}초까지 (초기 SG U 고정)"
-    print(f'\n시나리오: {entry.filename} / {condition}\n'
-          f'계산: 정상해 → 과도 방정식 재확인 → {hold_text} → 수지·판정')
+    print(f'\n시나리오: {entry.filename} / {condition}')
+    if device_transient:
+        end = entry.data['conditions'][condition].get('end_time_s', (solution.get('transient') or {}).get('t_end_s'))
+        print(f'계산: 정상해 → 과도 방정식 재확인 → 장치 사건 과도 ({end}초까지) → 수지·판정')
+    else:
+        hold = solution.get('hold_transient')
+        hold_text = f"{hold.get('t_end_s', '?')}초 유지" if isinstance(hold, dict) else '유지 계산 없음'
+        if solution.get('transient'):
+            hold_text += f" → 이벤트 과도 {solution['transient']['t_end_s']}초까지 (초기 SG U 고정)"
+        print(f'계산: 정상해 → 과도 방정식 재확인 → {hold_text} → 수지·판정')
+    if assumption_files:
+        print(f'가정 파일: {", ".join(assumption_files)}')
     for event in entry.data.get('events') or []:
         print(f"이벤트: t={event['at_s']:g} s, {event['duration_s']:g}초 동안 "
               f"출력 {100*event['target_fraction']:g}%로 변경")

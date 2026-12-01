@@ -91,6 +91,9 @@ class StreamJunction:
             y, registry, self.ports, mass_flow_epsilon=self.mass_flow_epsilon,
         )
 
+    def _evaluate_validated(self, y, registry):
+        return _stream_junction_residual(y, registry, self.ports, self.mass_flow_epsilon)
+
     def residual_ids(self):
         n = len(self.ports)
         return tuple([f"{self.name}.pressure[{i}]" for i in range(1, n)]
@@ -133,7 +136,10 @@ def ideal_fluid_stream_junction_residual(
     ports = validate_stream_junction(ports, registry)
     if not np.isfinite(mass_flow_epsilon) or mass_flow_epsilon <= 0:
         raise ValueError("mass_flow_epsilon must be positive and finite")
+    return _stream_junction_residual(y, registry, ports, mass_flow_epsilon)
 
+
+def _stream_junction_residual(y, registry, ports, mass_flow_epsilon):
     get = lambda name: float(registry.get(y, name))
     pressures = np.array([get(port.p) for port in ports])
     flows = np.array([get(port.m_dot) for port in ports])

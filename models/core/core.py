@@ -99,6 +99,10 @@ class Core(Component):
         scales = [part.residual_scales() for part in providers]
         return None if any(item is None for item in scales) else np.concatenate(scales)
 
+    def jacobian_dependencies(self):
+        dependencies = getattr(self.fluid, "jacobian_dependencies", None)
+        return dependencies() if dependencies is not None else {}
+
     def outputs(self, t, y, context):
         self._require_parts()
         power_outputs = (self.power.outputs(t, y, context)

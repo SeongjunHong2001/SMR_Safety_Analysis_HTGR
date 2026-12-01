@@ -107,6 +107,28 @@ def test_loop_is_assembled_from_the_junction_table(loop_inputs):
     assert any("HS-09" in s for s in built.model_assumptions) and any("350" in s for s in built.model_assumptions)
 
 
+def test_s2_sg_wall_is_in_transient_storage_and_isolation():
+    inputs = load_inputs("06_S2_PCC_input", "benchmark_30s", assumptions=(
+        "config/assumptions/mhtgr350_literature_estimates.yaml", "config/calibration/s0_pressure_loss_K.yaml",
+    ))
+    built = build_system(inputs, mode="transient",
+                         calibrated={"sg.reduced.h_ref": 2550.0, "core.fluid.bypass_K_cal": 39.1})
+    registry = built.system.registry
+    wall = built.parts["sg"].wall
+    assert registry.spec(wall.T_key).kind == "differential"
+    assert registry.spec(wall.T_key).size == built.parts["sg_he"].n
+    assert "sg_wall_J" in built.balance.storage
+    isolate = built.actions["sg.secondary.isolate"]
+    assert isolate.__self__ is built.parts["sg_coupling"]
+    assert "sg_retained_secondary_J" in built.balance.storage
+    assert built.parts["sg"].secondary_side.mass_kg.sum() == pytest.approx(6108.075, abs=0.001)
+    relief = built.parts["relief_valve"]
+    from system.transient import parse_events
+    events = parse_events(inputs, built)
+    assert events[-1].trigger == {"state": relief.port.p, "above": 7.18e6}
+    assert relief.p_reseat == 6.10e6
+
+
 def test_open_domain_boundaries():
     built = build_system(load_inputs("steady_state", "core_benchmark"))
     comps = [c.name for c in built.system.components]
@@ -250,7 +272,98 @@ def test_structural_pattern_covers_nonzero_rates_and_changed_temperature(loop_in
     colored = finite_difference_jacobian(fun, z, sparsity=pattern).toarray()
     assert np.max(np.abs(dense[~pattern])) < 1e-8
     assert np.max(np.abs(dense - colored) / np.maximum(1.0, np.abs(dense))) < 2e-5
-    # At equal enthalpy the plenum's dF_energy/dm vanishes. It is still a dependency.
+    # The aggregate core connection reads the individual channel end flows.
     row = system.residual_ids().index("lower_plenum.energy")
-    column = reg.spec(built.parts["lower_plenum"].port("inlet").m_dot).indices.start
-    assert pattern[row, column]
+    fluid = built.parts["fluid"]
+    for channel in fluid.channels:
+        column = reg.spec(fluid._ck(channel, "m_dot_fluid_face")).indices.stop - 1
+        assert pattern[row, column]
+
+
+@pytest.mark.parametrize("plenum_name,side,port_label,edge,flows", [
+    ("upper_plenum", "inlet", "outlet", 0, (2., -2., 0.)),
+    ("lower_plenum", "outlet", "inlet", -1, (-2., 2., 0.)),
+])
+def test_core_plenum_energy_transport_with_zero_net_flow(loop_inputs, plenum_name, side, port_label, edge, flows):
+    built = build_system(loop_inputs, mode="transient", U_sg=474.0)
+    system, core, plenum = built.system, built.parts["fluid"], built.parts[plenum_name]
+    registry = system.registry
+    base = registry.initial_state()
+    trial = base.copy()
+    yp = np.zeros_like(base)
+    for port in plenum.ports().values():
+        base[registry.spec(port.m_dot).indices] = 0.0
+        trial[registry.spec(port.m_dot).indices] = 0.0
+    connected = plenum.port(port_label)
+    core_port = core.ports()[f"helium_{side}"]
+    assert registry.get(trial, connected.m_dot) == 0
+    for ch, m in zip(core.channels, flows):
+        key = core._ck(ch, "m_dot_fluid_face")
+        faces = registry.spec(key).indices
+        base[faces] = 0.0
+        trial[faces] = 0.0
+        trial[faces][edge] = m
+    trial[registry.spec(core._ck(core.channels[1], "h_he")).indices][edge] += 3e5
+    trial[registry.spec(core_port.h_instream).indices] = registry.get(trial, plenum.key("h_he"))
+    context = system._trial_context(0.0, trial)
+    flux = core.boundary_energy_flux(trial, context, side)
+    assert abs(flux) > 1e5
+    row = plenum.residual_ids().index(plenum.key("energy"))
+    assert plenum.residual(0.0, trial, yp, context)[row] - plenum.residual(0.0, base, yp, context)[row] == pytest.approx(flux)
+
+    ids = core.residual_ids()
+    core_residual = core.residual(0.0, trial, yp, context, heat_rate=np.zeros(sum(ch.n for ch in core.channels)))
+    conservative = 0.0
+    for ch in core.channels:
+        h = registry.get(trial, core._ck(ch, "h_he"))
+        for i in range(ch.n):
+            j_mass = ids.index(core._ck(ch, f"mass[{i}]"))
+            j_energy = ids.index(core._ck(ch, f"energy[{i}]"))
+            conservative += core_residual[j_energy] + h[i] * core_residual[j_mass]
+    assert conservative == pytest.approx(-flux)
+
+
+@pytest.mark.parametrize("flow_kg_s", [0.0, -0.02, 0.02, -5e-7, 5e-7])
+def test_stagnant_connections_conserve_enthalpy_transport(loop_inputs, flow_kg_s):
+    inputs = dataclasses.replace(loop_inputs, condition={**loop_inputs.condition, "stagnant_volumes": "state"})
+    built = build_system(inputs, mode="transient", U_sg=474.0)
+    system, plenum = built.system, built.parts["upper_plenum"]
+    registry = system.registry
+    base = registry.initial_state()
+    ydot = np.zeros_like(base)
+    plenum_h = registry.get(base, plenum.key("h_he")) + 3e5
+    base[registry.spec(plenum.key("h_he")).indices] = plenum_h
+    for port in plenum.ports().values():
+        base[registry.spec(port.m_dot).indices] = 0.0
+        base[registry.spec(port.h_instream).indices] = plenum_h
+        base[registry.spec(port.h_outflow).indices] = plenum_h
+
+    mass_row = plenum.residual_ids().index(plenum.key("mass"))
+    energy_row = plenum.residual_ids().index(plenum.key("energy"))
+    base_context = system._trial_context(0.0, base)
+    base_residual = plenum.residual(0.0, base, ydot, base_context)
+    for name in ("stagnant_barrel_rpv_gap", "stagnant_uptps_upper_space"):
+        volume = next(part for part in built.inventory if part.name == name)
+        stagnant_port = volume.ports()["helium_port"]
+        plenum_port = plenum.port(name)
+        stagnant_h = registry.get(base, stagnant_port.h_outflow)
+        assert abs(plenum_h - stagnant_h) > 1e5
+        trial = base.copy()
+        trial[registry.spec(plenum_port.m_dot).indices] = -flow_kg_s
+        trial[registry.spec(plenum_port.h_instream).indices] = stagnant_h
+        trial[registry.spec(stagnant_port.m_dot).indices] = flow_kg_s
+        trial[registry.spec(stagnant_port.h_instream).indices] = plenum_h
+
+        context = system._trial_context(0.0, trial)
+        delta = plenum.residual(0.0, trial, ydot, context) - base_residual
+        # Adding h times the mass residual converts the plenum equation to internal-energy form.
+        flux_out_of_plenum = delta[energy_row] + plenum_h * delta[mass_row]
+        # At fixed temperature, d(Mh - pV)/dt = h*dM/dt - V*dp/dt.
+        pressure = registry.get(trial, volume.p_sys_key)
+        p_dot = flow_kg_s / (volume.V * volume.properties.drho_dp(pressure, stagnant_h))
+        storage_rate = stagnant_h * flow_kg_s - volume.V * p_dot
+        wall_heat = built.balance.energy_sources[f"{name}_wall_W"](0.0, trial)
+        assert flux_out_of_plenum == pytest.approx(storage_rate - wall_heat, abs=1e-8)
+        if abs(flow_kg_s) >= 0.02 or flow_kg_s == 0.0:
+            upstream_h = plenum_h if flow_kg_s > 0 else stagnant_h
+            assert flux_out_of_plenum == pytest.approx(flow_kg_s * upstream_h, abs=1e-8)

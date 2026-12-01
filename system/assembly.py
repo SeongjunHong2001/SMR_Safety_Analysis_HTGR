@@ -10,7 +10,7 @@ from interfaces.ports import FluidPort, FluidStreamPort, ThermalPort
 from interfaces.state_registry import StateRegistry
 from models.thermal_link import ThermalLink
 from solvers.jacobian import finite_difference_jacobian
-from system.connections import validate_port, validate_stream_junction
+from system.connections import StreamJunction, validate_port, validate_stream_junction
 
 
 @dataclass(frozen=True)
@@ -21,8 +21,17 @@ class JacobianDiagnostic:
     singular_values: np.ndarray | None
     residual_ids: tuple[str, ...]
 
+
+@dataclass(frozen=True)
+class _ResidualLayout:
+    lengths: tuple[int, ...]
+    ids: tuple[str, ...]
+    scales: np.ndarray
+
+
 class SystemAssembly:
-    def __init__(self, components, *, context=None, connections=(), thermal_links=()):
+    def __init__(self, components, *, context=None, connections=(), thermal_links=(),
+                 cache_residual_metadata=False):
         """Assemble components, fluid connections and derived thermal links."""
         self.components = tuple(components)
         self.connections = tuple(connections)
@@ -73,6 +82,14 @@ class SystemAssembly:
             elif isinstance(connection, partial) and "ports" in (connection.keywords or {}):
                 validate_stream_junction(ports, self.registry)
         self._validate_unique_connection_ports(connection_ports)
+        self._component_labels = tuple(f"{comp.name}[{i}]" for i, comp in enumerate(self.components))
+        self._connection_labels = tuple(f"connection[{i}]" for i in range(len(self.connections)))
+        self._connection_residuals = tuple(
+            conn._evaluate_validated if type(conn) is StreamJunction else conn
+            for conn in self.connections
+        )
+        self._cache_residual_metadata = cache_residual_metadata
+        self._residual_layout = None
 
     @staticmethod
     def _connection_ports(connection):
@@ -118,7 +135,7 @@ class SystemAssembly:
                 owners[key] = index
 
     def residual(self, t, y, ydot):
-        return self.residual_details(t, y, ydot)[0]
+        return self._evaluate_residual(t, y, ydot)
 
     def block_sparsity(self, dependencies, *, shared_states=()):
         """Conservative F_y/F_ydot pattern from explicitly declared component dependencies.
@@ -169,6 +186,9 @@ class SystemAssembly:
 
     def residual_details(self, t, y, ydot):
         """Return residual, fixed scalar IDs, and physical residual scales."""
+        return self._evaluate_residual(t, y, ydot, details=True)
+
+    def _evaluate_residual(self, t, y, ydot, *, details=False):
         y = np.asarray(y, dtype=float)
         ydot = np.asarray(ydot, dtype=float)
         n = self.registry.size
@@ -181,27 +201,39 @@ class SystemAssembly:
         trial_ydot.setflags(write=False)
         self.bind(t, trial_y)
         trial_context = self._trial_context(t, trial_y)
-        r_parts, ids, scales = [], [], []
-        for index, component in enumerate(self.components):
-            source = f"{component.name}[{index}]"
-            part = self._residual_part(component.residual(t, trial_y, trial_ydot, trial_context), source)
-            r_parts.append(part)
-            part_ids, part_scales = self._metadata(component, source, part.size)
-            ids.extend(part_ids)
-            scales.extend(part_scales)
-        for index, connection in enumerate(self.connections):
-            source = f"connection[{index}]"
-            part = self._residual_part(connection(trial_y, self.registry), source)
-            r_parts.append(part)
-            part_ids, part_scales = self._metadata(connection, source, part.size)
-            ids.extend(part_ids)
-            scales.extend(part_scales)
+        r_parts = [self._residual_part(comp.residual(t, trial_y, trial_ydot, trial_context), label)
+                   for comp, label in zip(self.components, self._component_labels)]
+        r_parts.extend(self._residual_part(conn(trial_y, self.registry), label)
+                       for conn, label in zip(self._connection_residuals, self._connection_labels))
         r = np.concatenate(r_parts) if r_parts else np.empty(0)
         if r.size != n:
             raise ValueError(f"DAE is not square: {n} unknowns, {r.size} residuals")
+        lengths = tuple(part.size for part in r_parts)
+        layout = self._residual_layout
+        if not self._cache_residual_metadata or self.trial_hooks:
+            # Trial hooks can bind composition-dependent properties and scales.
+            layout = self._make_residual_layout(lengths)
+        elif layout is None:
+            # Legacy components can leave their equation count implicit until the first evaluation.
+            layout = self._residual_layout = self._make_residual_layout(lengths)
+        elif lengths != layout.lengths:
+            labels = self._component_labels + self._connection_labels
+            for label, size, expected in zip(labels, lengths, layout.lengths):
+                if size != expected:
+                    raise ValueError(f"{label} residual length changed from {expected} to {size}")
+        return (r, layout.ids, layout.scales.copy()) if details else r
+
+    def _make_residual_layout(self, lengths):
+        ids, scales = [], []
+        blocks = self.components + self.connections
+        labels = self._component_labels + self._connection_labels
+        for block, label, length in zip(blocks, labels, lengths):
+            part_ids, part_scales = self._metadata(block, label, length)
+            ids.extend(part_ids)
+            scales.extend(part_scales)
         if len(set(ids)) != len(ids):
             raise ValueError("Duplicate residual IDs in global assembly")
-        return r, tuple(ids), np.asarray(scales)
+        return _ResidualLayout(lengths, tuple(ids), np.asarray(scales))
 
     def bind(self, t, y):
         """trial hook 실행 (provider에 현재 시도 상태 결합). 진단 함수도 상태를 바꿀 때 부른다."""

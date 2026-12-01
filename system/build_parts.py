@@ -16,13 +16,14 @@ import math
 import numpy as np
 
 from models._inputs import ModelInputMissing
-from models.boundary import BreakFlow, InjectionBoundary, ReliefValve
+from models.boundary import BreakFlow, InjectionBoundary, ReliefValve, ideal_gas_mass_flux
 from models.compressor import Compressor
 from models.compressor.performance import QuadraticPerformance
 from models.core.power import FissionDecayCorePower, SpecifiedCorePower
 from models.heat_exchanger import HeatExchanger
 from models.heat_exchanger.coupling import SG0Coupling
-from models.heat_exchanger.reduced import ReducedSGCoupling, SpecifiedWall, StoredWall, WallTemperatureBoundary
+from models.heat_exchanger.reduced import (ReducedSGCoupling, RetainedSecondary, SpecifiedWall, StoredWall,
+                                           WallTemperatureBoundary)
 from models.heat_exchanger.secondary_side import FixedTemperatureWaterSink
 from models.heat_exchanger.wall import NoStorageWall
 from models.heat_exchanger.water_cooler import WaterCooledHX, counterflow_lmtd
@@ -276,6 +277,8 @@ def make_sg(ctx, sg_he, m):
                            coupling=SG0Coupling(sg_he, sink), name="sg")
         ctx.parts["sink"] = sink
         ctx.steady_sources.append(_SinkParams(sink))
+        if not ctx.steady:
+            ctx.actions["sg.secondary.isolate"] = sink.isolate
         ctx.balance.energy_sources["sg_removed_W"] = lambda t, y, c=ctx: -float(
             ctx.system().outputs(t, y)["sg.secondary.Q_removed"])
         ctx.active["sg"] = {"model_level": "SG-0"}
@@ -293,6 +296,8 @@ def make_sg(ctx, sg_he, m):
     mode = red.get("wall_mode", "specified")
     offset = signal(ctx, red.get("wall_temperature_offset_K"), "sg.wall_temperature_offset_K")
     wall_T = ext_T = wall = None
+    retained = red.get("retained_secondary")
+    secondary = None
     if mode == "specified":
         wall_T = WallTemperatureBoundary(red.get("wall_temperature"), z_cells, offset=offset,
                                          source="operation.yaml boundaries.sg_reduced.wall_temperature")
@@ -304,6 +309,11 @@ def make_sg(ctx, sg_he, m):
         if C is None:
             raise ModelInputMissing("operation.yaml boundaries.sg_reduced.computed_wall.heat_capacity_J_K")
         wall = StoredWall(np.broadcast_to(np.asarray(C, dtype=float), (sg_he.n,)), initial_T=ext_T(0.0))
+    if retained is not None:
+        if mode != "computed":
+            raise ValueError("SG-R retained_secondary requires wall_mode: computed")
+        secondary = RetainedSecondary(retained["mass_kg"], retained["cv_J_kgK"],
+                                      initial_T=ext_T(0.0), steady=ctx.steady)
     h_fixed = red.get("h_ref_W_m2K")
     if not ctx.steady and h_fixed is None:
         h_fixed = ctx.calibrated.get("sg.reduced.h_ref")
@@ -314,17 +324,26 @@ def make_sg(ctx, sg_he, m):
                                      "external_conductance_W_m2K"),
                                  h_ref=h_fixed, calibrate_outlet_K=None if h_fixed is not None else float(
                                      red["calibration_target_helium_outlet_K"]),
-                                 flow_exponent=red.get("flow_exponent"), m_ref=m)
-    hx = HeatExchanger(helium_side=sg_he, wall=wall, secondary_side=None, coupling=coupling, name="sg",
-                       external_boundary=True)
+                                 flow_exponent=red.get("flow_exponent"), m_ref=m, retained_secondary=secondary)
+    hx = HeatExchanger(helium_side=sg_he, wall=wall, secondary_side=secondary, coupling=coupling, name="sg",
+                       external_boundary=secondary is None)
     ctx.parts["sg_coupling"] = coupling
     ctx.steady_sources.append(coupling)
     ctx.balance.energy_sources["sg_removed_W"] = lambda t, y, c=ctx: -float(
         ctx.system().outputs(t, y)["sg.reduced.Q_removed"])
-    if isinstance(wall, StoredWall):
-        ctx.balance.storage["sg_wall_J"] = (wall.heat_capacity, lambda y, c: wall.temperatures(y, c))
     ctx.active["sg"] = {"model_level": "SG-R", "wall_mode": mode, "flow_exponent": coupling.n,
                         "h_ref": "calibrated" if h_fixed is None else h_fixed}
+    if isinstance(wall, StoredWall):
+        ctx.balance.storage["sg_wall_J"] = (wall.heat_capacity, lambda y, c: wall.temperatures(y, c))
+        if not ctx.steady:
+            ctx.actions["sg.secondary.isolate"] = coupling.isolate
+        ctx.active["sg"].update(wall_heat_capacity_J_K=float(wall.C.sum()),
+                                external_conductance_W_m2K=float(cw["external_conductance_W_m2K"]))
+    if secondary is not None:
+        ctx.balance.storage["sg_retained_secondary_J"] = (
+            secondary.heat_capacity, lambda y, c: secondary.temperatures(y, c))
+        ctx.active["sg"]["retained_secondary_mass_kg"] = float(secondary.mass_kg.sum())
+        ctx.model_assumptions.append("SG 격리 재고: 정격 물·증기 질량의 현열 저장, 셀별 질량·비열·열전달계수 근사")
     ctx.exclusions += ["SG 헬륨 관군 cross flow 상관식 (이번 구현 제외)",
                        "SG 2차측 물·증기 유동과 상변화 (계산 범위 밖)"]
     return hx
@@ -588,13 +607,32 @@ def make_break(ctx, port):
 def make_relief(ctx, port):
     rv = ctx.cond["relief_valve"]
     pb = signal(ctx, rv.get("back_pressure_Pa"), "relief.back_pressure_Pa")
-    comp = ReliefValve("relief_valve", port, ctx.he, flow_area=rv.get("flow_area_m2"),
-                       discharge_coefficient=rv.get("discharge_coefficient"), back_pressure=pb,
+    area, cd = rv.get("flow_area_m2"), rv.get("discharge_coefficient")
+    if rv.get("rated_flow_kg_s") is not None:
+        if area is not None or cd is not None:
+            raise ValueError("Specify rated relief flow or area and discharge coefficient")
+        if any(rv.get(k) is None for k in ("rated_temperature_K", "setpoint_Pa")) or pb is None:
+            raise ModelInputMissing("Rated relief flow needs rated temperature, setpoint and back pressure")
+        p, T = float(rv["setpoint_Pa"]), float(rv["rated_temperature_K"])
+        rate = float(rv["rated_flow_kg_s"])
+        cp, cv = float(ctx.he.cp(p, T)), float(ctx.he.cv(p, T))
+        flux, _ = ideal_gas_mass_flux(p, T, float(pb(0.0)), cp / cv, cp - cv)
+        if not (math.isfinite(rate) and rate > 0.0 and flux > 0.0):
+            raise ValueError("Rated relief flow and reference nozzle flux must be positive")
+        area, cd = rate / flux, 1.0
+    comp = ReliefValve("relief_valve", port, ctx.he, flow_area=area,
+                       discharge_coefficient=cd, back_pressure=pb,
                        setpoint=rv.get("setpoint_Pa"), opening_band=rv.get("opening_band_Pa"),
-                       stroke_time=rv.get("stroke_time_s"), m_scale=10.0, steady=ctx.steady)
+                       stroke_time=rv.get("stroke_time_s"), reseat=rv.get("reseat_Pa"),
+                       m_scale=10.0, steady=ctx.steady)
+    ctx.parts["relief_valve"] = comp
+    if comp.p_reseat is not None and not ctx.steady:
+        ctx.actions["relief_valve.switch"] = comp.switch
     ctx.balance.mass_sources["relief_kg_s"] = lambda t, y, c=ctx: comp.mass_rate(t, y, ctx.system().context)
     ctx.balance.energy_sources["relief_enthalpy_W"] = lambda t, y, c=ctx: comp.enthalpy_rate(t, y, ctx.system().context)
-    ctx.active["relief_valve"] = {k: rv.get(k) for k in ("node", "setpoint_Pa", "opening_band_Pa", "flow_area_m2")}
+    ctx.active["relief_valve"] = {k: rv[k] for k in ("node", "setpoint_Pa", "opening_band_Pa", "reseat_Pa",
+                                                   "rated_flow_kg_s", "rated_temperature_K", "source") if k in rv}
+    ctx.active["relief_valve"]["effective_flow_area_m2"] = float(cd * area)
     return comp
 
 

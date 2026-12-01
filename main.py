@@ -99,8 +99,12 @@ def run_transient_cli(args):
     from system.simulation import SimulationFailure
     from system.transient import run_transient_scenario
     try:
+        progress_dir = args.config_dir
+        if progress_dir is not None and not (Path(progress_dir) / 'simulation.yaml').exists():
+            progress_dir = None
         report = run_transient_scenario(args.transient, args.condition, assumptions=args.assumptions or (),
-                                        config_dir=args.config_dir, output_dir=args.output_dir)
+                                        config_dir=args.config_dir, output_dir=args.output_dir,
+                                        progress_options=load_progress_options(progress_dir))
     except (ModelInputMissing, NotImplementedError, FileNotFoundError, KeyError, ValueError, yaml.YAMLError) as exc:
         print(f"[{args.transient}] not run — missing input or implementation:", file=sys.stderr)
         print(exc, file=sys.stderr)

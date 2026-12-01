@@ -20,6 +20,7 @@ StreamJunction 대신 그 포트의 residual 2개(유량 또는 압력, 유입 s
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 import math
 
 import numpy as np
@@ -211,39 +212,55 @@ class BreakFlow(_PortBC):
 class ReliefValve(BreakFlow):
     """압력 작동 릴리프 밸브 (방출 경계). 개도 상태 x (differential).
 
-    x_t = ramp((p − p_set)/Δp_open), ẋ = tanh((x_t − x)/0.02)/t_stroke. 재안착 히스테리시스는 모델하지 않고
-    개방 대역 Δp_open으로 매끄럽게 닫힌다 [가정]. 유효 면적 = A_relief x.
+    완화 모델은 x_t = ramp((p − p_set)/Δp_open), ẋ = tanh((x_t − x)/0.02)/t_stroke를 쓴다.
+    별도 재착좌압을 주면 압력 사건으로 전개방 및 재착좌를 전환한다. 유효 면적 = A_relief x.
     """
 
     def __init__(self, name, port, properties, *, flow_area, discharge_coefficient, back_pressure, setpoint,
-                 opening_band, stroke_time, steady=False, **kw):
-        if setpoint is None or opening_band is None or stroke_time is None or flow_area is None:
-            raise ModelInputMissing(f"{name}: relief valve needs flow_area_m2, setpoint_Pa, opening_band_Pa, "
-                                    "stroke_time_s")
+                 opening_band=None, stroke_time=None, reseat=None, steady=False, **kw):
+        if setpoint is None or flow_area is None:
+            raise ModelInputMissing(f"{name}: relief valve needs flow_area_m2 and setpoint_Pa")
         super().__init__(name, port, properties, area=Constant(float(flow_area)),
                          discharge_coefficient=discharge_coefficient, back_pressure=back_pressure, **kw)
-        self.p_set, self.dp_band, self.t_stroke = float(setpoint), float(opening_band), float(stroke_time)
+        self.p_set = float(setpoint)
+        self.p_reseat = None if reseat is None else float(reseat)
+        self.switch_times = []
         self.steady = bool(steady)
-        if not (self.dp_band > 0 and self.t_stroke > 0):
-            raise ValueError(f"{name}: opening_band and stroke_time must be > 0")
+        if self.p_reseat is None:
+            if opening_band is None or stroke_time is None:
+                raise ModelInputMissing(f"{name}: gradual opening needs opening_band_Pa and stroke_time_s")
+            self.dp_band, self.t_stroke = float(opening_band), float(stroke_time)
+            if not (self.dp_band > 0 and self.t_stroke > 0):
+                raise ValueError(f"{name}: opening_band and stroke_time must be > 0")
+        elif not (0.0 < self.p_reseat < self.p_set < math.inf):
+            raise ValueError(f"{name}: expected 0 < reseat_Pa < setpoint_Pa")
 
     @property
     def x_key(self):
         return f"{self.name}.x"
 
     def register(self, registry):
-        registry.register(self.x_key, kind="differential", unit="-", initial=0.0, scale=1.0)
+        kind = "differential" if self.p_reseat is None else "algebraic"
+        registry.register(self.x_key, kind=kind, unit="-", initial=0.0, scale=1.0)
+
+    def switch(self, t):
+        self.switch_times.append(t)
 
     def opening(self, t, y, context):
-        return float(context.get(y, self.x_key))
+        if self.p_reseat is not None:
+            return float(bisect_right(self.switch_times, t) % 2)
+        return float(np.clip(context.get(y, self.x_key), 0.0, 1.0))
 
     def residual(self, t, y, ydot, context):
         from models.valve.valve import smooth_ramp01
         base = super().residual(t, y, ydot, context)
         p = float(context.get(y, self.port.p))
         x = float(context.get(y, self.x_key))
-        x_t = smooth_ramp01((p - self.p_set) / self.dp_band)
-        stroke = (x - x_t) if self.steady else float(context.get(ydot, self.x_key)) - math.tanh((x_t - x) / 0.02) / self.t_stroke
+        if self.p_reseat is not None:
+            stroke = x - self.opening(t, y, context)
+        else:
+            x_t = smooth_ramp01((p - self.p_set) / self.dp_band)
+            stroke = (x - x_t) if self.steady else float(context.get(ydot, self.x_key)) - math.tanh((x_t - x) / 0.02) / self.t_stroke
         return np.concatenate((base, [stroke]))
 
     def residual_ids(self):
@@ -254,11 +271,12 @@ class ReliefValve(BreakFlow):
                 f"{self.name}.stroke": (self.port.p,)}
 
     def residual_scales(self):
-        return np.concatenate((super().residual_scales(), [1e-3 if self.steady else 1.0 / self.t_stroke]))
+        scale = 1e-3 if self.steady or self.p_reseat is not None else 1.0 / self.t_stroke
+        return np.concatenate((super().residual_scales(), [scale]))
 
     def outputs(self, t, y, context):
         out = super().outputs(t, y, context)
-        out[f"{self.name}.x"] = float(context.get(y, self.x_key))
+        out[f"{self.name}.x"] = self.opening(t, y, context)
         return out
 
 

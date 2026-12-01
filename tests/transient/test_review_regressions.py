@@ -14,6 +14,7 @@ from solvers.newton import NewtonOptions
 from system.assembly import SystemAssembly
 from system.builder import build_system, load_inputs
 from system.composition import HeliumMixtureProperties
+from system.progress import IntegrationProgress, ProgressOptions
 from system.signals import Constant
 from system import simulation, transient
 from validation.range_checks import range_checks
@@ -64,8 +65,13 @@ def test_multiple_triggers_fire_in_crossing_order_with_delay(monkeypatch, method
     events = [transient.Event("late", "late", trigger={"output": "x", "above": .12}),
               transient.Event("early", "early", trigger={"output": "x", "above": .08}, delay_s=.01)]
     settings = transient.TransientSettings(.2, .15, 1e-5, 1e-7, .15, method=method)
+    progress_lines = []
+    progress = IntegrationProgress(progress_lines.append, ProgressOptions(1), label='transient')
     result = transient.integrate(built, reg.initial_state(), settings, events,
-                                 pattern=np.ones((1, 1), bool), log=lambda *a: None)
+                                 pattern=np.ones((1, 1), bool), log=lambda *a: None, progress=progress)
+    steps = [int(line.split()[1].split('=')[1]) for line in progress_lines if line.startswith('  [transient] step=')]
+    assert steps == list(range(1, progress.step_offset + 1))
+    assert len(steps) >= len(result.t) - 1
     assert [name for name, _ in calls] == ["early", "late"]
     assert [t for _, t in calls] == pytest.approx([.09, .12], abs=1e-8)
     if method == 'BackwardEuler':

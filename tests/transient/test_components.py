@@ -11,10 +11,12 @@ import pytest
 from scipy.optimize import brentq
 
 from interfaces.contracts import SimulationContext
+from interfaces.ports import FluidStreamPort
 from interfaces.state_registry import StateRegistry
-from models.boundary import FlowBoundary, PressureBoundary
+from models.boundary import FlowBoundary, PressureBoundary, ReliefValve
 from models.heat_exchanger import HeatExchanger
-from models.heat_exchanger.reduced import ReducedSGCoupling, SpecifiedWall, WallTemperatureBoundary
+from models.heat_exchanger.reduced import (ReducedSGCoupling, RetainedSecondary, SpecifiedWall, StoredWall,
+                                           WallTemperatureBoundary)
 from models.heat_exchanger.water_cooler import WaterCooledHX, counterflow_lmtd
 from models.heat_structure import HeatStructure
 from models.plenum.stagnant import StagnantVolume
@@ -219,6 +221,66 @@ def test_sg_reduced_heat_from_helium_equals_external_and_scales_with_flow():
     hx = HeatExchanger(helium_side=object(), wall=SpecifiedWall(n_cells=9), secondary_side=None, coupling=c,
                        name="sg", external_boundary=True)
     assert hx.secondary_side is None and len(hx._parts()) == 2                  # 2차측 객체 없이 조립
+
+
+def test_sg_reduced_isolation_keeps_helium_to_wall_heat_and_left_limit():
+    he_side = _HeSide([850.0, 600.0], 157.1)
+    wall = StoredWall([4.0e6, 5.0e6], initial_T=[650.0, 530.0])
+    coupling = ReducedSGCoupling(he_side, wall_mode="computed", wall=wall, external_T=Constant(460.0),
+                                 external_G_W_m2K=900.0, h_ref=1000.0, flow_exponent=0.63, m_ref=157.1)
+    state = {wall.T_key: wall.T0}
+    ctx = Ctx(None)
+    before = coupling.evaluate(2.0, state, ctx)
+    assert np.all(before[3] > 0.0)
+
+    coupling.isolate(3.0)
+    np.testing.assert_array_equal(coupling.evaluate(np.nextafter(3.0, -np.inf), state, ctx), before)
+    to_he, to_wall, from_external, to_external = coupling.evaluate(3.0, state, ctx)
+    np.testing.assert_array_equal(to_wall, before[1])
+    np.testing.assert_array_equal(to_he, -to_wall)
+    np.testing.assert_array_equal(from_external, np.zeros(2))
+    np.testing.assert_array_equal(to_external, np.zeros(2))
+    assert coupling.outputs(3.0, state, ctx)["sg.reduced.Q_removed"] == 0.0
+
+
+def test_sg_isolated_inventory_stores_wall_heat():
+    he_side = _HeSide([850.0, 600.0], 157.1)
+    wall = StoredWall([4.0e6, 5.0e6], initial_T=[650.0, 530.0])
+    water = RetainedSecondary([100.0, 200.0], [2500.0, 3000.0], initial_T=np.array([620.0, 450.0]))
+    coupling = ReducedSGCoupling(he_side, wall_mode="computed", wall=wall, external_T=Constant(460.0),
+                                 external_G_W_m2K=900.0, h_ref=1000.0, flow_exponent=0.63, m_ref=157.1,
+                                 retained_secondary=water)
+    ctx = Ctx(None)
+    y = {wall.T_key: wall.T0, water.T_key: water.T0}
+    zero = {water.T_key: np.zeros(2)}
+    before = coupling.evaluate(0.0, y, ctx)[3]
+    np.testing.assert_array_equal(water.residual(0.0, y, zero, ctx, heat_rate=before), [0.0, 0.0])
+
+    coupling.isolate(1.0)
+    _, _, from_water, into_water = coupling.evaluate(1.0, y, ctx)
+    np.testing.assert_array_equal(into_water, 900.0 * he_side.area_heat * (wall.T0 - water.T0))
+    np.testing.assert_array_equal(into_water, -from_water)
+    np.testing.assert_array_equal(water.residual(1.0, y, zero, ctx, heat_rate=into_water), -into_water)
+    assert coupling.heat_to_external(1.0, y, ctx).sum() == 0.0
+
+
+def test_relief_switch_history_and_discharge_balance():
+    port = FluidStreamPort("p", "m", "h", "h_in", medium="helium")
+    valve = ReliefValve("prs", port, HE, flow_area=0.002, discharge_coefficient=0.8,
+                        back_pressure=101325.0, setpoint=7.18e6, reseat=6.10e6)
+    state = {port.p: 7.18e6, port.h_outflow: HE.enthalpy(7.18e6, 528.15), valve.x_key: 1.0}
+    ctx = Ctx(None)
+    valve.switch(20.0)
+    valve.switch(50.0)
+    valve.switch(80.0)
+    assert valve.mass_flow(19.999, state, ctx) == (0.0, False)
+    flow, choked = valve.mass_flow(20.0, state, ctx)
+    assert flow > 0.0 and choked
+    state[port.m_dot] = -flow
+    assert valve.mass_rate(20.0, state, ctx) == -flow
+    assert valve.enthalpy_rate(20.0, state, ctx) == -flow * state[port.h_outflow]
+    assert valve.mass_flow(50.0, state, ctx) == (0.0, False)
+    assert valve.mass_flow(80.0, state, ctx) == (flow, True)
 
 
 # --------------------------------------------------------------------- RCCS-1

@@ -1,7 +1,7 @@
 """SG 축약 모델 SG-R: 헬륨 → 전열관 외면 열전달만 계산한다.
 
 이번 구현에서는 헬륨 관군 cross flow 상관식을 제외한다.
-헬륨에서 전열관으로의 열전달은 지정 관벽 온도와 유효 열전달계수를 사용하는 축약 모델로 계산한다.
+헬륨에서 전열관으로의 열전달은 관벽 온도와 유효 열전달계수를 사용하는 축약 모델로 계산한다.
 SG 2차측 물·증기 유동과 상변화는 계산 범위에 포함하지 않는다.
 
 식 (He 셀 i, 관 외면 면적 A_i = geometry heat_exchanger.heat_transfer_area_m2)
@@ -12,6 +12,7 @@ SG 2차측 물·증기 유동과 상변화는 계산 범위에 포함하지 않�
     관벽 계산 모드 (wall_mode = "computed", 선택)
         C_w,i Ṫ_w,i = Q_i − G_ext,i (T_w,i − T_ext,i(t))           관벽 축열을 이 모드에서만 둔다
         G_ext = 외면 → 외부 경계 컨덕턴스 입력 [W/(m²K) × A_i]. T_ext는 고도·시간 함수 경계
+        2차측 격리 후 외부 경계 열전달은 0이며 헬륨과 관벽 사이의 열전달은 계속 계산한다.
 h_ref
     정상 계에서 He 출구 온도 목표를 맞추는 보정 미지수 ``{name}.h_ref`` (calibrate) 또는 입력값 (fixed).
     과도 계는 정상 보정값을 고정해 쓴다. 이 값은 He 측 유효 계수이며 SG-0의 He–물 U를 이름만 바꿔 쓰지 않는다
@@ -105,7 +106,7 @@ class StoredWall:
 
     def __init__(self, heat_capacity_J_K, *, initial_T, name="sg.wall"):
         C = np.asarray(heat_capacity_J_K, dtype=float)
-        if C.ndim != 1 or np.any(C <= 0):
+        if C.ndim != 1 or not np.all(np.isfinite(C) & (C > 0)):
             raise ValueError("wall heat capacity must be a positive 1-D array (J/K per cell)")
         self.C, self.name = C, name
         self.T0 = np.broadcast_to(np.asarray(initial_T, dtype=float), C.shape).copy()
@@ -137,11 +138,44 @@ class StoredWall:
         return {f"{self.name}.T": T.copy(), f"{self.name}.T_max": float(T.max())}
 
 
+class RetainedSecondary(StoredWall):
+    """Fixed water and steam inventory with cellwise sensible-energy storage after isolation."""
+
+    def __init__(self, mass_kg, cv_J_kgK, *, initial_T, steady=False):
+        self.mass_kg = np.asarray(mass_kg, dtype=float)
+        cv = np.asarray(cv_J_kgK, dtype=float)
+        if (self.mass_kg.shape != np.shape(initial_T) or not np.all(np.isfinite(self.mass_kg) & (self.mass_kg > 0))
+                or not np.all(np.isfinite(cv) & (cv > 0))):
+            raise ValueError("SG-R retained inventory needs positive mass, heat capacity and matching temperature cells")
+        super().__init__(self.mass_kg * cv, initial_T=initial_T,
+                         name="sg.retained_secondary")
+        self.isolated_at = None
+        self.steady = steady
+
+    def ports(self):
+        return {}
+
+    def isolated(self, t):
+        return self.isolated_at is not None and t >= self.isolated_at
+
+    def residual(self, t, y, ydot, context, *, heat_rate):
+        if self.steady:
+            return self.temperatures(y, context) - self.T0
+        return super().residual(t, y, ydot, context, heat_rate=heat_rate if self.isolated(t) else 0.0)
+
+    def residual_scales(self):
+        return np.full(self.C.size, 100.0) if self.steady else super().residual_scales()
+
+    def outputs(self, t, y, context):
+        return {**super().outputs(t, y, context), f"{self.name}.mass_kg": float(self.mass_kg.sum())}
+
+
 class ReducedSGCoupling:
     """SG-R 열 결합. HeatExchanger 계약대로 (to_helium, to_wall_from_helium, to_wall_from_external, to_external)."""
 
     def __init__(self, helium_side, *, wall_mode, wall_T=None, wall=None, external_T=None, external_G_W_m2K=None,
                  h_ref=None, calibrate_outlet_K=None, h_initial=None, flow_exponent=None, m_ref=None,
+                 retained_secondary=None,
                  name="sg.reduced"):
         if wall_mode not in WALL_MODES:
             raise ValueError(f"SG-R wall_mode must be one of {WALL_MODES}")
@@ -158,10 +192,14 @@ class ReducedSGCoupling:
         if wall_mode == "computed" and (wall is None or external_T is None or external_G_W_m2K is None):
             raise ModelInputMissing("SG-R computed-wall mode needs wall heat capacity, external temperature and "
                                     "external conductance (external_G_W_m2K)")
+        if retained_secondary is not None and wall_mode != "computed":
+            raise ValueError("SG-R retained inventory requires computed wall temperatures")
         self.helium_side = helium_side
         self.wall_mode, self.wall_T, self.wall = wall_mode, wall_T, wall
         self.external_T = external_T
         self.G_ext = None if external_G_W_m2K is None else float(external_G_W_m2K) * helium_side.area_heat
+        self.isolated_at = None
+        self.retained_secondary = retained_secondary
         self.h_fixed = None if h_ref is None else float(h_ref)
         self.target = None if calibrate_outlet_K is None else float(calibrate_outlet_K)
         self.h0 = float(h_initial) if h_initial is not None else 1000.0
@@ -211,15 +249,44 @@ class ReducedSGCoupling:
         h, fs = self.h_eff(t, y, context)
         return h * self.helium_side.area_heat * (fs["T_bulk"] - self.wall_temperature(t, y, context))
 
-    def heat_to_external(self, t, y, context, Q_he=None):
+    def isolate(self, t):
+        """Close the secondary heat boundary while the tube wall continues to store heat."""
+        if self.wall_mode != "computed":
+            raise ValueError("SG-R isolation requires computed wall temperatures")
+        if self.isolated_at is None:
+            self.isolated_at = t
+            if self.retained_secondary is not None:
+                self.retained_secondary.isolated_at = t
+
+    def _heat_to_secondary(self, t, y, context, Q_he=None):
         if self.wall_mode == "specified":
             return self.heat_from_helium(t, y, context) if Q_he is None else Q_he
-        return self.G_ext * (self.wall.temperatures(y, context) - self.external_T(t))
+        if self.isolated_at is not None and t >= self.isolated_at:
+            if self.retained_secondary is None:
+                return np.zeros_like(self.G_ext)
+            sink_T = self.retained_secondary.temperatures(y, context)
+        else:
+            sink_T = self.external_T(t)
+        return self.G_ext * (self.wall.temperatures(y, context) - sink_T)
+
+    def heat_to_external(self, t, y, context, Q_he=None):
+        if self.isolated_at is not None and t >= self.isolated_at:
+            return np.zeros_like(self.G_ext)
+        return self._heat_to_secondary(t, y, context, Q_he)
 
     def evaluate(self, t, y, context):
         Q = self.heat_from_helium(t, y, context)
-        Q_ext = self.heat_to_external(t, y, context, Q)
-        return -Q, Q.copy(), -Q_ext, Q_ext.copy()
+        Q_secondary = self._heat_to_secondary(t, y, context, Q)
+        return -Q, Q.copy(), -Q_secondary, Q_secondary.copy()
+
+    def jacobian_dependencies(self):
+        if self.retained_secondary is None:
+            return {}
+        inventory = self.retained_secondary
+        return {
+            **{row: ((inventory.T_key, i),) for i, row in enumerate(self.wall.residual_ids())},
+            **{row: ((self.wall.T_key, i),) for i, row in enumerate(inventory.residual_ids())},
+        }
 
     def steady_parameters(self, y, context):
         return {"h_ref": self.h_ref(y, context)} if self.calibrating else {}
@@ -227,10 +294,14 @@ class ReducedSGCoupling:
     def outputs(self, t, y, context):
         h, _ = self.h_eff(t, y, context)
         Q = self.heat_from_helium(t, y, context)
-        return {f"{self.name}.h_ref": self.h_ref(y, context), f"{self.name}.h_eff": h,
-                f"{self.name}.Q_from_helium": float(Q.sum()),
-                f"{self.name}.Q_removed": float(self.heat_to_external(t, y, context, Q).sum()),
-                f"{self.name}.T_wall": np.asarray(self.wall_temperature(t, y, context), dtype=float)}
+        out = {f"{self.name}.h_ref": self.h_ref(y, context), f"{self.name}.h_eff": h,
+               f"{self.name}.Q_from_helium": float(Q.sum()),
+               f"{self.name}.Q_removed": float(self.heat_to_external(t, y, context, Q).sum()),
+               f"{self.name}.T_wall": np.asarray(self.wall_temperature(t, y, context), dtype=float)}
+        if self.retained_secondary is not None:
+            out[f"{self.name}.Q_to_retained_secondary"] = (
+                float(self._heat_to_secondary(t, y, context).sum()) if self.retained_secondary.isolated(t) else 0.0)
+        return out
 
     @property
     def breakpoints(self):

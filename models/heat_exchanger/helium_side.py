@@ -89,6 +89,9 @@ class SGHeliumSide:
     def residual_scales(self):
         return self.pipe.residual_scales()
 
+    def jacobian_dependencies(self):
+        return self.pipe.jacobian_dependencies()
+
     def outputs(self, t, y, context):
         out = self.pipe.outputs(t, y, context)
         out.pop(self.pipe.key("Q_wall"), None)            # 벽 열은 결합 모델이 기록

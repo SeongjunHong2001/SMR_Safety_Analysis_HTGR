@@ -200,7 +200,7 @@ python scripts/run_transient_cases.py break_depressurization natural_circulation
 | 지정 총열출력 | `models/core/power.py` | `reactor.power_mode: specified_total`, `reactor.power_history` 또는 `core.power.shutdown` | 초기 출력과 지정 이력. 정지 후 잔열을 총출력에 포함 |
 | 순환기 성능곡선·관성 | `models/compressor/compressor.py` | `circulator.boundary_type: prescribed_mass_flow/speed/inertia`, `heat_model: cubic_similarity/shaft_power`, `drive_signal`, `speed_signal` | 정격 효율 0.805 [계산], 곡선 c0–c2·토크 b0–b2·관성 **null** (M09) |
 | 밸브 (체크·차단·제어) | `models/valve/valve.py` | `mlsv: open/check_valve`, SCS `slsv_demand` | MLSV·SLSV 수치 **null** |
-| 릴리프 밸브 | `models/boundary/boundary.py` | `relief_valve` | 설정압 7.18 MPa [원문 참고값], 면적·대역 입력 |
+| 릴리프 밸브 | `models/boundary/boundary.py` | `relief_valve` | S2의 개방·재착좌 7.18·6.10 MPa(a), 정격 방출 11.3 kg/s (PSID Vol. 2 및 DOE/HTGR-86-127) |
 | RCCS-1 공기 루프 | `models/rccs/rccs.py` | `rccs.model_level: RCCS-0/RCCS-1`, `ambient_temperature_K` | R23 패널 형상 [원문], 굴뚝 높이 **null** (상충), 패널 열용량 **null** |
 | SCS 분기 (순환기·SLSV·SCHE) | `models/heat_exchanger/water_cooler.py`, builder 다중 포트 | `domain.nodes`에 400·410·420, `shutdown_cooling_operating`, `scs.helium_flow_kg_s`, `water_*` | UA = R19 설계점 LMTD [계산], D_h·고도·유량 지수 **null** |
 | 파단 감압 | `models/boundary/boundary.py` | `break: {node, z_m, area_m2, discharge_coefficient, back_pressure_Pa}` | 면적 81.7 cm² [원문 PSID], Cd 입력 |
@@ -221,10 +221,13 @@ python scripts/run_transient_cases.py break_depressurization natural_circulation
 헬륨에서 전열관으로의 열전달은 지정 관벽 온도와 유효 열전달계수를 사용하는 축약 모델로 계산한다.
 SG 2차측 물·증기 유동과 상변화는 계산 범위에 포함하지 않는다.
 
-- Q_i = h_eff,i A_i (T_He,i − T_wall,i(z, t)), h_eff = h_ref (|ṁ|/ṁ_ref)^n. 관벽 온도는 고도·시간 함수 경계다.
-- He가 잃은 열 = 외부 경계로 간 열 (관벽 축열 없음). 관벽 축열은 `wall_mode: computed`에서만 둔다.
+- Q_i = h_eff,i A_i (T_He,i − T_wall,i), h_eff = h_ref (|ṁ|/ṁ_ref)^n. `wall_mode: specified`에서는 관벽 온도를 고도·시간 경계로 두고 헬륨이 잃은 열을 외부 경계로 보낸다.
+- `wall_mode: computed`에서는 셀별 관벽 온도를 풀고, 헬륨에서 받은 열과 관벽에서 나간 열의 차이를 저장한다. `sg.secondary.isolate` 이후 외부 열제거는 0이다. S2는 `retained_secondary`에 입력한 물·증기 재고와 관벽이 열을 교환하며, 그 재고의 현열을 에너지 수지에 포함한다. 셀별 유효 비열과 열전달계수는 근사값이다.
+- S2의 격리 재고는 Steam and Water Dump System SDD Table 2-1의 정격 물 12,520 lb와 증기 946 lb를 사용한다. PSID의 DBE-1은 급수와 주증기 격리를 기술한다. DOE/HTGR-86-028의 배수 순서는 SG 관 파손과 수분 유입 조건에 해당한다. [배수 계통 설계서](https://www.osti.gov/servlets/purl/714051#page=27) · [PSID Vol. 2](https://doi.org/10.2172/712529)
 - h_ref는 He 측 유효 계수다. SG-0의 He–물 총괄 U를 이름만 바꿔 쓰지 않는다 (기준 온도·유량 지수가 다름).
-- 정상 시스템에서 He 출구 528.15 K로 h_ref를 보정하고 과도에 고정한다. HeatExchanger는 2차측 객체 없이 조립된다 (`external_boundary=True`).
+- 정상 시스템에서 He 출구 528.15 K로 h_ref를 보정하고 과도에 고정한다.
+
+S2 릴리프는 순환기 토출부의 압력으로 열리고 별도 재착좌압에서 닫힌다. 정격 유량을 주면 기준 압력·온도에서 유효 방출면적을 환산한다. 방출 헬륨의 질량과 엔탈피를 계통 수지에서 차감한다. 개도 전환은 계통 과도 시간 척도에서 순간적으로 처리한다. [릴리프 계통 설계서](https://www.osti.gov/biblio/464350)
 
 ### 수치 처리
 

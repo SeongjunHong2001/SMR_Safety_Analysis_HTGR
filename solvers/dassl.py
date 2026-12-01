@@ -10,7 +10,7 @@ from scipy import sparse
 from .bdf import bdf_predictor, divided_differences
 from .error_control import error_weights, rms_norm, step_factor
 from .initialization import consistent_initialize
-from .jacobian import finite_difference_jacobian
+from .jacobian import finite_difference_jacobian, prepare_sparsity
 from .newton import NewtonFailure, NewtonOptions, newton_solve
 
 
@@ -117,11 +117,14 @@ class DASSL:
         yp = None if ydot0 is None else np.asarray(ydot0, dtype=float).copy()
         if yp is not None and (yp.shape != y.shape or not np.all(np.isfinite(yp))):
             raise ValueError("ydot0 must be finite and match y0")
-        pattern = None
+        pattern = coloring = None
         if jacobian_sparsity is not None:
             pattern = sparse.csc_matrix(jacobian_sparsity, dtype=bool)
             if pattern.shape != (y.size, y.size):
                 raise ValueError("jacobian_sparsity must be square and match y0")
+            if jacobian is None:
+                coloring = prepare_sparsity(pattern)
+                pattern = coloring.pattern
         scale = (np.ones_like(y) if self.residual_scale is None
                  else np.asarray(self.residual_scale, dtype=float))
         if scale.shape != y.shape or np.any(scale <= 0) or not np.all(np.isfinite(scale)):
@@ -212,12 +215,12 @@ class DASSL:
             try:
                 if fixed_step:
                     y_new, yp_new, _, count = self._backward_euler_step(
-                        residual, jacobian, pattern, t_new, h, states[-1],
+                        residual, jacobian, coloring, t_new, h, states[-1],
                     )
                     error = None
                 else:
                     y_new, yp_new, error, count = self._attempt_step(
-                        residual, jacobian, pattern, t_new, history_times, history_states,
+                        residual, jacobian, coloring, t_new, history_times, history_states,
                         derivatives[-1], order,
                     )
             except (NewtonFailure, FloatingPointError) as exc:
@@ -229,6 +232,8 @@ class DASSL:
                         enlarged = pattern.maximum(sparse.csc_matrix(updated, dtype=bool))
                         if enlarged.nnz > pattern.nnz:
                             pattern = enlarged
+                            if coloring is not None:
+                                coloring = prepare_sparsity(pattern)
                             self._cache = None
                             continue
                 failure = exc
@@ -281,7 +286,7 @@ class DASSL:
             description = str(failure) if failure is not None else f"weighted LTE={error:.3e}"
             emit('rejected', t=t, attempted_t=t_new, step=h, steps=len(orders), order=order,
                  rejected_steps=error_failures + newton_failures, retries=retries, will_retry=will_retry,
-                 reason=description)
+                 reason=description, residual_index=getattr(failure, 'residual_index', None))
             if not will_retry:
                 if fixed_step:
                     raise IntegrationFailure(
@@ -373,10 +378,12 @@ class DASSL:
         err = np.inf
         for attempt in range(2):
             cache = self._cache
+            r = np.asarray(equations(delta), dtype=float)
             if (cache is None or attempt == 1 or not 0.6 < cj / cache["cj"] < 1.6 or cache["age"] > 60):
                 rel_step = np.cbrt(np.finfo(float).eps) if attempt else None
+                r = r.copy()  # Keep the base value if residual evaluations reuse their output buffer.
                 G = finite_difference_jacobian(equations, delta, step_scales=fd_scales,
-                                               sparsity=pattern, rel_step=rel_step)
+                                               sparsity=pattern, rel_step=rel_step, base_residual=r)
                 self.jacobian_evaluations += 1
                 try:
                     lu = splu(sparse.csc_matrix(G.multiply(1.0 / scale[:, None])))
@@ -385,7 +392,6 @@ class DASSL:
                 cache = self._cache = {"lu": lu, "cj": cj, "age": 0}
             cache["age"] += 1
             c = 2.0 / (1.0 + cj / cache["cj"])
-            r = np.asarray(equations(delta), dtype=float)
             prev = None
             for _ in range(self.reuse_max_iter):
                 dx = -c * cache["lu"].solve(r / scale)

@@ -32,6 +32,7 @@ from solvers.initialization import consistent_initialize
 from solvers.jacobian import finite_difference_jacobian
 from solvers.newton import NewtonFailure, NewtonOptions
 from system.builder import build_system, fingerprint_of, load_inputs, steady_parameters, validate_project_scope
+from system.progress import IntegrationProgress
 from system.scenarios import result_prefix
 from system.simulation import (RunSettings, _code_version, _flatten_outputs, _jsonable, _output_unit, _sha256,
                                compare, flatten_names, jacobian_pattern, settings_from_scenario, solve_steady,
@@ -96,6 +97,7 @@ class Event:
     detected_at: float | None = None
 
     required: bool = False
+    relief_sequence: int | None = None
 
     @property
     def scheduled_at(self):
@@ -135,18 +137,33 @@ def parse_events(inputs, built) -> list:
                if v is not None):
             raise ValueError(f"event {name}: time and delay must be finite and nonnegative")
         out.append(event)
+    if "relief_valve.switch" in built.actions:
+        out.append(_relief_event(built.parts["relief_valve"], 0))
     return out
 
 
+def _relief_event(valve, sequence):
+    opening = sequence % 2 == 0
+    label, direction = ("open", "above") if opening else ("reseat", "below")
+    pressure = valve.p_set if opening else valve.p_reseat
+    return Event(f"primary_relief_{label}_{sequence // 2 + 1}", "relief_valve.switch",
+                 trigger={"state": valve.port.p, direction: pressure}, relief_sequence=sequence)
+
+
 def _trigger_value(built, t, y, trig):
-    out = built.system.outputs(t, y)
-    key = trig["output"]
-    if key in out:
-        values = np.asarray(out[key], dtype=float)
-    elif key in built.system.registry.names:
-        values = np.asarray(built.system.registry.get(y, key), dtype=float)
+    registry = built.system.registry
+    if "state" in trig:
+        key = trig["state"]
+        values = np.asarray(registry.get(y, key), dtype=float)
     else:
-        raise ValueError(f"trigger output {key!r} not found in outputs or states")
+        key = trig["output"]
+        out = built.system.outputs(t, y)
+        if key in out:
+            values = np.asarray(out[key], dtype=float)
+        elif key in registry.names:
+            values = np.asarray(registry.get(y, key), dtype=float)
+        else:
+            raise ValueError(f"trigger output {key!r} not found in outputs or states")
     if not values.size or not np.all(np.isfinite(values)):
         raise ValueError(f"trigger output {key!r} must be nonempty and finite")
     return float(values.max() if "above" in trig else values.min())
@@ -215,7 +232,8 @@ def restart_initialize(system, t, y, mask, scales, pattern, newton, *, passes=4,
     return y, yp
 
 
-def integrate(built, y_start, settings: TransientSettings, events, *, log=print, pattern=None, ydot_start=None) -> TransientResult:
+def integrate(built, y_start, settings: TransientSettings, events, *, log=print, pattern=None, ydot_start=None,
+              progress=None) -> TransientResult:
     """Integrate up to accepted-step trigger crossings, then restart at the event."""
     system, reg = built.system, built.system.registry
     mask, scales = reg.differential_mask(), system.residual_scales()
@@ -246,6 +264,8 @@ def integrate(built, y_start, settings: TransientSettings, events, *, log=print,
         for _, _, ev in sorted(due):
             extra_breaks.update(float(b) for b in built.actions[ev.action](now) or ())
             ev.fired_at = now
+            if ev.relief_sequence is not None:
+                events.append(_relief_event(built.parts["relief_valve"], ev.relief_sequence + 1))
             log(f"    event {ev.name} ({ev.action}) at t = {now:g} s")
         return bool(due)
 
@@ -305,9 +325,11 @@ def integrate(built, y_start, settings: TransientSettings, events, *, log=print,
         try:
             res = solver.solve(segment_residual, t_span=(t, t_next), y0=y, ydot0=yp,
                                jacobian_sparsity=pattern, stop_condition=crossed if watch else None,
-                               sparsity_update=observe_sparsity if probe_zero_flow else None)
+                                   sparsity_update=observe_sparsity if probe_zero_flow else None, progress=progress)
         except (IntegrationFailure, NewtonFailure) as exc:
             raise IntegrationFailure(f"segment [{t:g}, {t_next:g}] s: {exc}") from exc
+        if progress is not None:
+            progress.step_offset += len(res.orders)
         candidates = []
         for ev in watch:
             v1 = _trigger_value(built, left_time(res.t[-1]), res.y[-1], ev.trigger)
@@ -334,7 +356,10 @@ def integrate(built, y_start, settings: TransientSettings, events, *, log=print,
             if t_cross > t:
                 short = segment_solver(t_cross - t).solve(
                     segment_residual, t_span=(t, t_cross), y0=y, ydot0=yp, jacobian_sparsity=pattern,
+                    progress=progress,
                 )
+                if progress is not None:
+                    progress.step_offset += len(short.orders)
                 T.extend(map(float, short.t[1:]))
                 Y.extend(row.copy() for row in short.y[1:])
                 segments.append(SegmentRecord(t, t_cross, len(short.orders), int(short.rejected_steps),
@@ -502,7 +527,8 @@ def write_transient_outputs(report: TransientReport, out_dir: Path) -> dict:
 
 
 def run_transient_scenario(scenario, condition=None, *, assumptions=(), config_dir=None, output_dir=None, write=True,
-                           settings_override=None, condition_override=None, log=print) -> TransientReport:
+                           settings_override=None, condition_override=None, log=print,
+                           progress_options=None) -> TransientReport:
     """과도 시나리오 한 조건 실행. condition_override는 조건에 깊게 덮어쓴다 (민감도: grid_refinement 등)."""
     import dataclasses
     from system.builder import _deep_merge
@@ -526,7 +552,12 @@ def run_transient_scenario(scenario, condition=None, *, assumptions=(), config_d
     log(f"  transfer → transient system ({ver.built.system.registry.size} unknowns), consistent residual "
         f"{ver.residual_norm:.2e}; calibrated {sorted(ver.calibrated)}")
     events = parse_events(inputs, ver.built)
-    result = integrate(ver.built, ver.y, tset, events, log=log, ydot_start=ver.initial_ydot)
+    progress = None
+    if progress_options is not None:
+        log(f'  [progress] every {progress_options.every_steps} accepted steps; settings: {progress_options.settings_file}')
+        residual_ids = ver.built.system.residual_ids(0.0, ver.y, ver.initial_ydot)
+        progress = IntegrationProgress(log, progress_options, label='transient', residual_ids=residual_ids)
+    result = integrate(ver.built, ver.y, tset, events, log=log, ydot_start=ver.initial_ydot, progress=progress)
     report = TransientReport(inputs, steady, ver, result, tset, run_settings, started_utc=started)
     report.summary_initial = summary(ver.built, 0.0, ver.y)
     report.summary_final = summary(ver.built, float(result.t[-1]), result.y[-1])

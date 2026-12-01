@@ -29,6 +29,7 @@ import numpy as np
 
 from interfaces.component import Component
 from interfaces.ports import FluidStreamPort
+from models._transport import channel_energy_dependencies
 from physics import flow
 from physics import pressure_loss as pl
 
@@ -218,6 +219,31 @@ class ParallelChannelCoreFluid(Component):
                                       medium="helium")
                 for port in ("helium_inlet", "helium_outlet")}
 
+    def _boundary_coordinates(self, side):
+        if side not in ("inlet", "outlet"):
+            raise ValueError(f"Unknown core boundary side {side!r}")
+        return (0, 1) if side == "inlet" else (-1, -1)
+
+    def boundary_energy_flux(self, y, context, side, *, reference_enthalpy=0.0):
+        """Enthalpy transport into the core relative to a supplied reference [W]."""
+        edge, sign = self._boundary_coordinates(side)
+        m = np.array([context.get(y, self._ck(ch, "m_dot_fluid_face"))[edge] for ch in self.channels])
+        h = np.array([context.get(y, self._ck(ch, "h_he"))[edge] for ch in self.channels])
+        stream = context.get(y, self._pk(f"helium_{side}", "h_instream"))
+        left, right = (stream, h) if side == "inlet" else (h, stream)
+        h_face = flow.smooth_upwind(m, left, right, self.m_eps)
+        return float(sign * np.sum(m * (h_face - reference_enthalpy)))
+
+    def _boundary_cell_dependencies(self, side):
+        edge, _ = self._boundary_coordinates(side)
+        return tuple(ref for ch in self.channels for ref in (
+            (self._ck(ch, "h_he"), edge % ch.n),
+            (self._ck(ch, "m_dot_fluid_face"), edge % (ch.n + 1)),
+        ))
+
+    def boundary_energy_dependencies(self, side):
+        return (*self._boundary_cell_dependencies(side), self._pk(f"helium_{side}", "h_instream"))
+
     # ------------------------------------------------------------- 상태 읽기
     def _channel_state(self, ch, y, ydot, context, p_sys):
         he = self.properties
@@ -377,6 +403,18 @@ class ParallelChannelCoreFluid(Component):
         if self.bypass_fraction is not None:
             scales.append(np.array([m_tot]))
         return np.concatenate(scales)
+
+    def jacobian_dependencies(self):
+        dependencies = {}
+        for ch in self.channels:
+            dependencies.update(channel_energy_dependencies(
+                [self._ck(ch, f"energy[{i}]") for i in range(ch.n)],
+                self._ck(ch, "h_he"), self._ck(ch, "m_dot_fluid_face"),
+                self._pk("helium_inlet", "h_instream"), self._pk("helium_outlet", "h_instream"),
+            ))
+        for side in ("inlet", "outlet"):
+            dependencies[self._pk(f"helium_{side}", "outflow_enthalpy")] = self._boundary_cell_dependencies(side)
+        return dependencies
 
     # ------------------------------------------------------- 재고량·출력
     def helium_volumes(self):

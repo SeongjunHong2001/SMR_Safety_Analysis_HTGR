@@ -109,3 +109,16 @@ def test_coupling_is_conservative_and_signs():
     y = system.registry.initial_state()
     q_he, q_wh, q_ws, q_sec = SG0Coupling(he_side, sink).evaluate(0.0, y, system.context)
     assert np.allclose(q_he + q_wh, 0) and np.allclose(q_ws + q_sec, 0) and np.all(q_he < 0)
+
+
+def test_isolation_stops_secondary_heat_removal_in_residual_and_outputs():
+    sg, _, sink = make_sg(U=400.0)
+    system = SystemAssembly([sg, Boundaries(sg.ports(), 959.15)])
+    y = system.registry.initial_state()
+    assert system.outputs(0.0, y)["sg.secondary.Q_removed"] > 0.0
+
+    sink.isolate(1.0)
+
+    assert system.outputs(0.0, y)["sg.secondary.Q_removed"] > 0.0
+    assert system.outputs(1.0, y)["sg.secondary.Q_removed"] == 0.0
+    assert all(np.all(rate == 0.0) for rate in sg.coupling.evaluate(1.0, y, system.context))

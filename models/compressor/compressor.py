@@ -326,6 +326,11 @@ class Compressor(Component):
                 s.append(m if self.speed_given is None else self.rated_speed * 1e-3)
         return np.asarray(s, dtype=float)
 
+    def jacobian_dependencies(self):
+        mass_flow = self._pk("helium_inlet", "m_dot")
+        return {self._pk(port, "outflow_enthalpy"): (mass_flow,)
+                for port in ("helium_inlet", "helium_outlet")}
+
     # -------------------------------------------------------------- 보정값·출력
     def steady_parameters(self, y, context):
         """정상해 → 과도 보정값 (speed0, drive_torque0, omega0)."""

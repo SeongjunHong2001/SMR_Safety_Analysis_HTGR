@@ -95,6 +95,9 @@ class McEligotConvection:
 
     def evaluate(self, state, geometry):
         """모든 중간값을 dict로 돌려준다 (진단·시험용). 비물리 온도 원소는 NaN."""
+        return self._evaluate(state, geometry, diagnostics=True)
+
+    def _evaluate(self, state, geometry, *, diagnostics):
         m_dot = _state_value(state, "m_dot")
         T_b = _state_value(state, "T_bulk")
         T_w = _state_value(state, "T_wall")
@@ -121,15 +124,20 @@ class McEligotConvection:
 
             if "rho" in state:
                 rho = _require_positive_state("rho", as_float(state["rho"]))
-                dT = np.sqrt((T_w - T_b) ** 2 + self.dT_eps_nc ** 2)
-                Gr = self.gravity * (1.0 / T_b) * dT * D_h ** 3 * rho * rho / (mu * mu)
-                Ra = Gr * Pr
-                Nu_nc = (0.825 + 0.387 * Ra ** (1.0 / 6.0)
-                         / (1.0 + (0.492 / Pr) ** (9.0 / 16.0)) ** (8.0 / 27.0)) ** 2
-                Ri = Gr / Re_safe ** 2
+                if self.include_nc or diagnostics:
+                    dT = np.sqrt((T_w - T_b) ** 2 + self.dT_eps_nc ** 2)
+                    Gr = self.gravity * (1.0 / T_b) * dT * D_h ** 3 * rho * rho / (mu * mu)
+                    Ra = Gr * Pr
+                    Nu_nc = (0.825 + 0.387 * Ra ** (1.0 / 6.0)
+                             / (1.0 + (0.492 / Pr) ** (9.0 / 16.0)) ** (8.0 / 27.0)) ** 2
+                    if diagnostics:
+                        Ri = Gr / Re_safe ** 2
+                else:
+                    # An optional rho must fit the same cells as in the diagnostic output.
+                    np.broadcast_to(rho, np.shape(Nu_fc))
             elif self.include_nc:
                 raise KeyError("convection state is missing 'rho' (required when include_nc=True)")
-            else:
+            elif diagnostics:
                 Gr = Ra = Nu_nc = Ri = np.full(np.broadcast(Re, T_b).shape, np.nan)
 
             if self.include_nc:
@@ -137,6 +145,9 @@ class McEligotConvection:
                 Nu = (Nu_fc ** m + Nu_nc ** m) ** (1.0 / m)
             else:
                 Nu = Nu_fc
+
+        if not diagnostics:
+            return coefficient_from_nusselt(mask(Nu, bad), k, D_h)
 
         result = {"Re": Re, "Re_safe": Re_safe, "Pr": Pr, "r_T": r_T, "w_tr": w_tr,
                   "Nu_lam": np.full(np.shape(Nu), Nu_lam), "Nu_turb": Nu_turb, "Nu_fc": Nu_fc,
@@ -150,7 +161,7 @@ class McEligotConvection:
         return self.evaluate(state, geometry)["Nu"]
 
     def coefficient(self, state, geometry):
-        return self.evaluate(state, geometry)["h_conv"]
+        return self._evaluate(state, geometry, diagnostics=False)
 
 
 def make_convection_correlation(mode_nu="mceligot", **parameters):

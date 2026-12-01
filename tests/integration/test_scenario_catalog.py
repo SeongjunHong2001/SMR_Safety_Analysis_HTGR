@@ -52,7 +52,8 @@ def test_file_extension_ambiguity_and_path_escape(tmp_path):
 
 
 @pytest.mark.parametrize('updates', [{'status': 'disabled'}, {'id': 'future'},
-                                    {'default_condition': 'missing'}, {'conditions': []}])
+                                    {'default_condition': 'missing'}, {'conditions': []},
+                                    {'solution': {'method': 'transient'}}])
 def test_invalid_or_unsupported_entries_are_not_launchable(tmp_path, updates):
     write_scenario(tmp_path, 'case.yaml', **updates)
     entry, = discover_scenarios(tmp_path)
@@ -95,9 +96,14 @@ def test_event_examples_start_at_the_rated_operating_point(filename, power, flow
     assert built.system.registry.size == 498          # HS-11·HS-13 열구조체 포함 (S0 system_loop과 같음)
 
 
-def test_execution_command_and_calibration_come_from_selected_yaml(tmp_path, monkeypatch):
+@pytest.mark.parametrize('method, runner', [('solve_steady_state', '--scenario'), ('transient', '--transient')])
+def test_execution_command_and_calibration_come_from_selected_yaml(tmp_path, monkeypatch, method, runner):
     from hamster import terminal
-    write_scenario(tmp_path, 'nested/custom.yml', terminal={'calibration_files': {'beta': ['a.yaml', 'b.yaml']}})
+    terminal_settings = {'calibration_files': {'beta': ['a.yaml', 'b.yaml']}}
+    if method == 'transient':
+        terminal_settings['assumption_files'] = 'literature.yaml'
+    write_scenario(tmp_path, 'nested/custom.yml', terminal=terminal_settings,
+                   solution={'method': method}, conditions={'beta': {'end_time_s': 100}}, default_condition='beta')
     entry, = discover_scenarios(tmp_path)
     commands = []
 
@@ -119,8 +125,10 @@ def test_execution_command_and_calibration_come_from_selected_yaml(tmp_path, mon
     monkeypatch.setattr(terminal.subprocess, 'Popen', launch)
     terminal.execute(entry, 'beta')
     command, = commands
-    assert command[command.index('--scenario') + 1] == 'nested/custom.yml'
+    assert command[command.index(runner) + 1] == 'nested/custom.yml'
     assert command[command.index('--condition') + 1] == 'beta'
+    if method == 'transient':
+        assert command[command.index('--assumptions') + 1] == 'literature.yaml'
     assert command[-4:] == ['--calibration', 'a.yaml', '--calibration', 'b.yaml']
     assert json.loads(next((tmp_path / 'results').rglob('execution.json')).read_text(encoding='utf-8'))['status'] == 'completed'
 

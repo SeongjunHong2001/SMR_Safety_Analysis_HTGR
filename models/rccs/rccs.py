@@ -24,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 import yaml
+from scipy.optimize import brentq
 
 from interfaces.component import Component
 from models._inputs import GEOMETRY, ModelInputMissing, require
@@ -181,7 +182,6 @@ class RCCS(Component):
         self.corr = make_convection_correlation("mceligot")
         T0 = (self.initial or {}).get("T_panel", float(self.ambient_T(0.0)) + 50.0)
         self.T_p0 = float(T0)
-        self.m0 = float((self.initial or {}).get("m_air", 10.0))
         self._ready = True
 
     def _require(self):
@@ -196,9 +196,15 @@ class RCCS(Component):
     def register(self, registry):
         self._require()
         T_amb = float(self.ambient_T(0.0))
+        if not math.isfinite(T_amb) or T_amb <= 0.0:
+            raise ValueError("RCCS-1 initial ambient temperature must be positive and finite")
+        T_out = T_amb + 30.0
+        m_air = (self.initial or {}).get("m_air")
+        if m_air is None:
+            m_air = self._initial_air_flow(T_amb, T_out)
         registry.register(self.key("T_panel"), kind="differential", unit="K", initial=self.T_p0, scale=1000.0)
-        registry.register(self.key("m_air"), kind="algebraic", unit="kg/s", initial=self.m0, scale=10.0)
-        registry.register(self.key("T_air_out"), kind="algebraic", unit="K", initial=T_amb + 30.0, scale=1000.0)
+        registry.register(self.key("m_air"), kind="algebraic", unit="kg/s", initial=float(m_air), scale=10.0)
+        registry.register(self.key("T_air_out"), kind="algebraic", unit="K", initial=T_out, scale=1000.0)
 
     # -------------------------------------------------------------- 링크 (RPV → 패널)
     def transfer(self, t, y, context):
@@ -213,9 +219,34 @@ class RCCS(Component):
     def _air_state(self, t, y, context):
         T_amb = float(self.ambient_T(t))
         T_out = float(context.get(y, self.key("T_air_out")))
+        if not math.isfinite(T_out) or T_out <= 0.0:
+            raise FloatingPointError("RCCS-1 trial air outlet temperature must be positive and finite")
         m = float(context.get(y, self.key("m_air")))
         T_m = 0.5 * (T_amb + T_out)
         return T_amb, T_out, m, T_m
+
+    def _air_momentum(self, T_amb, T_out, T_m, m):
+        a = self.air
+        rho_amb, rho_out, rho_m = (float(a.density(T)) for T in (T_amb, T_out, T_m))
+        mu = float(a.viscosity(T_m))
+        m_eps = 1e-3
+        m_abs = math.sqrt(m * m + m_eps * m_eps)
+        Re = m_abs * self.D / (self.A * mu)
+        f = float(pl.darcy_friction_factor(Re, 0.0, self.phi_s))
+        dp_loss = (self.K + f * self.L / self.D) * m * m_abs / (2.0 * rho_m * self.A ** 2)
+        return pl.GRAVITY * self.H * (rho_amb - rho_out) - dp_loss
+
+    def _initial_air_flow(self, T_amb, T_out):
+        """Balance buoyancy and pressure loss at the initial outlet temperature."""
+        T_m = 0.5 * (T_amb + T_out)
+
+        def momentum(m):
+            return self._air_momentum(T_amb, T_out, T_m, m)
+
+        upper = 10.0
+        while momentum(upper) > 0.0:
+            upper *= 2.0
+        return brentq(momentum, 0.0, upper)
 
     def panel_to_air(self, t, y, context):
         T_amb, T_out, m, T_m = self._air_state(t, y, context)
@@ -239,18 +270,10 @@ class RCCS(Component):
         if key not in rates:
             raise ModelInputMissing(f"RCCS-1: heat rate {key!r} missing from the context")
         Q_in = float(np.sum(rates[key])) + sum(float(np.sum(rates[k])) for k in self.extra_link_keys)
-        rho_amb, rho_out, rho_m = (float(a.density(T)) for T in (T_amb, T_out, T_m))
-        mu = float(a.viscosity(T_m))
-        m_eps = 1e-3
-        m_abs = math.sqrt(m * m + m_eps * m_eps)
-        Re = m_abs * self.D / (self.A * mu)
-        f = float(pl.darcy_friction_factor(Re, 0.0, self.phi_s))
-        dp_loss = (self.K + f * self.L / self.D) * m * m_abs / (2.0 * rho_m * self.A ** 2)
-        dp_buoy = pl.GRAVITY * self.H * (rho_amb - rho_out)
         return np.array([
             self.C_p * float(context.get(ydot, self.key("T_panel"))) - (Q_in - Q_pa),
             m * float(a.cp(T_m)) * (T_out - T_amb) - Q_pa,
-            dp_buoy - dp_loss,
+            self._air_momentum(T_amb, T_out, T_m, m),
         ])
 
     def residual_ids(self):

@@ -698,8 +698,13 @@ def check_inputs(inputs: ScenarioInputs) -> list:
                         if _get(red, "wall_temperature.cell_T_K") is None:
                             need(red, k, of, "boundaries.sg_reduced.", "관벽 온도 경계")
                 else:
-                    for k in ("computed_wall.heat_capacity_J_K", "computed_wall.external_conductance_W_m2K",
-                              "computed_wall.external_temperature.z_m", "computed_wall.external_temperature.T_K"):
+                    for k in ("computed_wall.heat_capacity_J_K", "computed_wall.external_conductance_W_m2K"):
+                        need(red, k, of, "boundaries.sg_reduced.")
+                    if _get(red, "computed_wall.external_temperature.cell_T_K") is None:
+                        for k in ("computed_wall.external_temperature.z_m", "computed_wall.external_temperature.T_K"):
+                            need(red, k, of, "boundaries.sg_reduced.")
+                if red.get("retained_secondary") is not None:
+                    for k in ("retained_secondary.mass_kg", "retained_secondary.cv_J_kgK"):
                         need(red, k, of, "boundaries.sg_reduced.")
                 if red.get("h_ref_W_m2K") is None:
                     need(red, "calibration_target_helium_outlet_K", of, "boundaries.sg_reduced.")
@@ -1382,6 +1387,18 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
                                         mass_flow_epsilon=1e-2, pressure_scale=1e3, flow_scale=m, enthalpy_scale=5e5))
     for c in conns:
         if c.upstream is not None and c.downstream is not None:
+            if units[c.upstream].kind == "core" and isinstance(comps[c.downstream], Plenum):
+                core_side, plenum = "outlet", comps[c.downstream]
+            elif (units[c.downstream].kind == "core" and isinstance(comps[c.upstream], Plenum)
+                  and c.upstream not in ctx.valve_parts):
+                core_side, plenum = "inlet", comps[c.upstream]
+            else:
+                core_side, plenum = None, None
+            if plenum is not None:
+                fluid = parts["fluid"]
+                plenum.set_port_energy_flow(c.name, lambda y, ctx, h, f=fluid, side=core_side:
+                                           -f.boundary_energy_flux(y, ctx, side, reference_enthalpy=h),
+                                           fluid.boundary_energy_dependencies(core_side))
             junctions.append(StreamJunction(c.name, (port(c.upstream, "outlet", c.name),
                                                      port(c.downstream, "inlet", c.name)),
                                             mass_flow_epsilon=1e-2, pressure_scale=1e3, flow_scale=m,
@@ -1406,11 +1423,17 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
     extra_comps = []
     for name, V, node in stagnant:
         pkey = unit_of[node]
-        sv = bp.make_stagnant(ctx, name, V, p0)
-        extra_comps.append(sv)
-        ctx.inventory.append(sv)
-        junctions.append(StreamJunction(f"J_stagnant_{name}", (comps[pkey].port(f"stagnant_{name}"),
-                                                             sv.ports()["helium_port"]),
+        stagnant_volume = bp.make_stagnant(ctx, name, V, p0)
+        extra_comps.append(stagnant_volume)
+        ctx.inventory.append(stagnant_volume)
+        plenum, port_label = comps[pkey], f"stagnant_{name}"
+        stagnant_port = stagnant_volume.ports()["helium_port"]
+        plenum.set_port_energy_flow(
+            port_label,
+            lambda y, ctx, h, volume=stagnant_volume: -volume.boundary_energy_flux(y, ctx, reference_enthalpy=h),
+            (stagnant_port.m_dot, stagnant_port.h_instream, stagnant_port.h_outflow),
+        )
+        junctions.append(StreamJunction(f"J_stagnant_{name}", (plenum.port(port_label), stagnant_port),
                                         mass_flow_epsilon=1e-3, pressure_scale=1e3, flow_scale=1.0,
                                         enthalpy_scale=5e5))
     comparison_only = ()
@@ -1456,7 +1479,8 @@ def build_system(inputs: ScenarioInputs, *, mode="steady", U_sg=None, power=None
     if cond.get("water_ingress"):
         composition = _make_composition(ctx, he, boundaries, comps, units, by_name)
         components.append(composition)
-    system = SystemAssembly(components, connections=junctions, thermal_links=links)
+    system = SystemAssembly(components, connections=junctions, thermal_links=links,
+                            cache_residual_metadata=composition is None)
     if composition is not None:
         system.trial_hooks.append(he.bind)
     ctx._system = system

@@ -144,6 +144,7 @@ def jacobian_pattern(system, t, y, ydot, *, probe_zero_flow=False):
     samples the initial point and a perturbed generic point. The current builder (transient models) does
     not declare component blocks: a full block pattern costs 380 vs 19 FD colors for S0 system_loop
     (2026-11-30), because the 287-state core block becomes dense.
+    Local declarations may name a scalar state or use a (state key, flat index) pair.
     """
     if system.jacobian_sparsity is not None:
         return system.jacobian_sparsity.copy()
@@ -170,7 +171,15 @@ def jacobian_pattern(system, t, y, ydot, *, probe_zero_flow=False):
     rows = {name: i for i, name in enumerate(system.residual_ids(t, y, ydot))}
     for name, keys in declared.items():
         for key in keys:
-            pattern[rows[name], system.registry.spec(key).indices] = True
+            if isinstance(key, str):
+                columns = system.registry.spec(key).indices
+            else:
+                state, index = key
+                spec = system.registry.spec(state)
+                if not 0 <= index < spec.size:
+                    raise ValueError(f"Jacobian dependency index {index} is outside {state}")
+                columns = spec.indices.start + index
+            pattern[rows[name], columns] = True
     return pattern
 
 
