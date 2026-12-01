@@ -56,8 +56,10 @@ class Core(Component):
         q_generated = np.asarray(self.power.evaluate(t, y, context), dtype=float)
         for label, rates in (("fluid", q_to_fluid), ("solid", q_from_solid),
                              ("power", q_generated)):
-            if rates.ndim != 1 or not np.all(np.isfinite(rates)):
-                raise ValueError(f"Core {label} heat rate must be a finite 1-D W array")
+            if rates.ndim != 1:
+                raise ValueError(f"Core {label} heat rate must be a 1-D W array")
+            if not np.all(np.isfinite(rates)):
+                raise FloatingPointError(f"Core {label} heat rate contains non-finite values")
         if q_generated.shape != q_from_solid.shape:
             raise ValueError("Core power and solid heat-rate shapes differ")
         if not np.isclose(q_to_fluid.sum(), q_from_solid.sum(), rtol=1e-10, atol=1e-9):

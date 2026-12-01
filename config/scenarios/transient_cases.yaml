@@ -29,8 +29,9 @@ conditions:
       stagnant_volumes: state
     end_time_s: 300
     events: []
-    acceptance:
-      fuel_temperature_max_K: 1873.15      # 1600 °C (보고서 D9)
+    acceptance:  # 비 LOFC 출력변동
+      rpv_temperature_max_K: 643.15
+      fuel_temperature_max_K: 1873.15  # 컴팩트 중심온도 참고 한계
 
   # -------------------------------------------------------------------
   circulator_trip:
@@ -45,19 +46,18 @@ conditions:
         decay_source: groups
         kinetics_core_state: EOC_EQ
       stagnant_volumes: state
-    end_time_s: 300                        # 장시간 저유량 수치 정체(미해결) 전까지
+    end_time_s: 300                        # 트립과 저유량 스크램 응답 검산
     events:
-      - {name: circulator_trip, time_s: 1.0, action: main_circulator.trip}
+      - {name: circulator_trip, time_s: 1.0, action: main_circulator.trip, required: true}
       - {name: scram_low_flow, trigger: {output: main_circulator.m_dot, below: 125.0}, delay_s: 0.5,
-         action: core.power.scram}
-    acceptance:
-      fuel_temperature_max_K: 1873.15
-      rpv_temperature_max_K: 698.15        # 425 °C 가압 (D9)
+         action: core.power.scram, required: true}
+    acceptance:  # 가압 냉각(PCC)
+      rpv_temperature_max_K: 698.15
+      fuel_temperature_max_K: 1873.15  # 컴팩트 중심온도 참고 한계
 
   # -------------------------------------------------------------------
   natural_circulation:
     description: 트립·스크램 후 주루프 자연순환 (MLSV 체크밸브 없음, 정지 회전자 저항), 붕괴열 군.
-      장시간(수백 s 이후) 저유량 구간은 스텝이 줄어드는 수치 정체가 있어 300 s까지만 (미해결, docs/model.md 과도 모델 절)
     initial_condition: steady_state/system_loop
     overrides:
       circulator: {boundary_type: inertia, heat_model: shaft_power}
@@ -68,9 +68,13 @@ conditions:
         fission_fraction: {type: ramp, start_s: 1.0, end_s: 6.0, from: 1.0, to: 0.0}
         decay_source: groups
       stagnant_volumes: state
-    end_time_s: 300
+    end_time_s: 430
+    transient_solution: {max_order: 2, max_step_s: 5.0, max_steps: 1500}
     events:
-      - {name: circulator_trip, time_s: 1.0, action: main_circulator.trip}
+      - {name: circulator_trip, time_s: 1.0, action: main_circulator.trip, required: true}
+    acceptance:  # 가압 냉각(PCC)
+      rpv_temperature_max_K: 698.15
+      fuel_temperature_max_K: 1873.15  # 컴팩트 중심온도 참고 한계
 
   # -------------------------------------------------------------------
   valve_cycle:
@@ -86,13 +90,14 @@ conditions:
       stagnant_volumes: state
     end_time_s: 260
     events:
-      - {name: slsv_open, time_s: 5.0, action: slsv.open}
-      - {name: slsv_close, time_s: 190.0, action: slsv.close}
+      - {name: slsv_open, time_s: 5.0, action: slsv.open, required: true}
+      - {name: slsv_close, time_s: 190.0, action: slsv.close, required: true}
+    acceptance:  # 비 LOFC 장치 동작
+      rpv_temperature_max_K: 643.15
 
   # -------------------------------------------------------------------
   scs_start:
-    description: S1b형 — 주순환기 트립·코스트다운, MLSV 닫힘, 스크램, 60 s에 SLSV 열고 SCS 기동 (60 s 유량 램프).
-      원 S1b는 트립 후 5–7.5 min 기동이나 장시간 저유량 수치 정체(미해결) 때문에 기동 시각을 앞당긴 코드 검증 사례
+    description: S1b형 — 주순환기 트립·코스트다운, MLSV 닫힘, 스크램, 트립 5분 뒤 SLSV 개방, 10 s 뒤부터 60 s 유량 램프.
     initial_condition: steady_state/system_loop
     overrides:
       domain:
@@ -106,20 +111,23 @@ conditions:
         decay_source: groups
         kinetics_core_state: EOC_EQ
       scs:
-        helium_flow_kg_s: {type: ramp, start_s: 70.0, end_s: 130.0, from: 0.0, to: 10.2}
+        helium_flow_kg_s: {type: ramp, start_s: 311.0, end_s: 371.0, from: 0.0, to: 10.2}
         water_flow_kg_s: 29.2
         water_inlet_temperature_K: 316.15
       stagnant_volumes: state
-    end_time_s: 300
+    end_time_s: 600
+    transient_solution: {max_order: 2, max_step_s: 5.0, max_steps: 1500}
     events:
-      - {name: circulator_trip, time_s: 1.0, action: main_circulator.trip}
-      - {name: scram, time_s: 2.0, action: core.power.scram}
-      - {name: slsv_open, time_s: 60.0, action: slsv.open}
+      - {name: circulator_trip, time_s: 1.0, action: main_circulator.trip, required: true}
+      - {name: scram, time_s: 2.0, action: core.power.scram, required: true}
+      - {name: slsv_open, time_s: 301.0, action: slsv.open, required: true}
+    acceptance:  # 가압 트립 후 SCS 기동, PCC 참고 한계 적용
+      rpv_temperature_max_K: 698.15
+      fuel_temperature_max_K: 1873.15  # 컴팩트 중심온도 참고 한계
 
   # -------------------------------------------------------------------
   break_depressurization:
     description: 하부 플레넘 파단 81.7 cm² (PSID 최대 파단 면적) — 임계 방출, 트립·스크램.
-      약 320 s 이후 저유량·저압 구간에서 스텝이 줄어드는 수치 정체가 있어 300 s까지 (미해결)
     initial_condition: steady_state/system_loop
     overrides:
       circulator: {boundary_type: inertia, heat_model: shaft_power}
@@ -137,9 +145,13 @@ conditions:
         back_pressure_Pa: 101325.0                                             # [가정] 원자로 건물 대기압
       stagnant_volumes: state
     end_time_s: 300
+    transient_solution: {max_steps: 1500}  # 연장 시 저유량 정체와 수지 확인
     events:
-      - {name: circulator_trip, time_s: 1.0, action: main_circulator.trip}
-      - {name: scram, time_s: 2.0, action: core.power.scram}
+      - {name: circulator_trip, time_s: 1.0, action: main_circulator.trip, required: true}
+      - {name: scram, time_s: 2.0, action: core.power.scram, required: true}
+    acceptance:  # 감압 냉각(DCC)
+      rpv_temperature_max_K: 803.15
+      fuel_temperature_max_K: 1873.15  # 컴팩트 중심온도 참고 한계
 
   # -------------------------------------------------------------------
   water_ingress:
@@ -181,6 +193,10 @@ conditions:
     events: []
     transient_solution: {max_step_s: 1.0, rtol: 1.0e-5, atol: 1.0e-5}
       # 국부 질량식의 연쇄법칙형 ρ_w ẇ 항은 ρ ∝ 1/R_mix 곡률 때문에 Δw² 오차가 쌓인다 → 주입 중 스텝 제한 (질량 수지 1e-4)
+    acceptance:  # 비 LOFC RPV 기준 및 컴팩트 온도 참고 한계
+      rpv_temperature_max_K: 643.15
+      fuel_temperature_max_K: 1873.15  # 컴팩트 중심온도 참고 한계
+    conservation_acceptance: {species_error_rel_max: 1.0e-3}
 
   # -------------------------------------------------------------------
   feature_matrix:
@@ -205,6 +221,9 @@ conditions:
       fluence_n_m2: {graphite_H451: 3.0e+25, graphite_2020: 1.0e+23}
     end_time_s: 20
     events: []
+    acceptance:  # 무외란 유지
+      rpv_temperature_max_K: 643.15
+
 
 solution:
   method: transient

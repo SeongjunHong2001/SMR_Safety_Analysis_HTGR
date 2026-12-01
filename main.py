@@ -112,7 +112,7 @@ def run_transient_cli(args):
         return 3
     j = report.judgement
     print(f"  judgement: {'PASS' if j['pass'] else 'FAIL'} (conservation {j['conservation_pass']}, "
-          f"ranges {j['range_pass']}, acceptance {[k for k, v in j['acceptance'].items() if not v['pass']] or 'ok'})")
+          f"ranges {j['range_pass']}, events {j.get('events_pass', True)}, acceptance {[k for k, v in j['acceptance'].items() if not v['pass']] or 'ok'})")
     vs = report.verification_status()
     print(f"  code_complete {vs['code_complete']}, data_validated {vs['data_validated']} "
           f"({len(vs['unvalidated_inputs_[가정]'])} [가정]/test_only input(s))")

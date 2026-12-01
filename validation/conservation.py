@@ -182,29 +182,31 @@ def transient_balance(built, t, ys, *, energy_scale_W=None, left_limits=None) ->
             "mass_error_kg": mass_err, "energy_error_J": energy_err,
             "mass_source_integral_kg": float(_trapezoid(m_src, t, left_mass)[-1]),
             "energy_reference_J": e_ref,
-            **species_balance(built, t, ys),
+            **species_balance(built, t, ys, left_limits=left_limits),
             "energy_source_integral_J": float(_trapezoid(net, t, left_net)[-1])}
 
 
-def species_balance(built, t, ys) -> dict:
+def species_balance(built, t, ys, *, left_limits=None) -> dict:
     """물 유입 성분 수지: Σ w_k M (t) − ∫ S_k dt − ∫ (방출 성분) (전역 조성)."""
     comp = getattr(built, "parts", {}).get("composition")   # built=None: 단위 시험의 대체 수지 함수
     if comp is None:
         return {}
     ctx = built.system.context
     from system.composition import TRACKED
-    M_k, S_k, out_k = [], [], []
-    for ti, yi in zip(t, ys):
+    def at(ti, yi):
         built.system.bind(ti, yi)
         M = helium_mass(built, ti, yi)
         w = np.array([float(ctx.get(yi, k)) for k in comp.props.keys])
-        M_k.append(w * M)
-        S_k.append(comp.source_vector(ti, yi, ctx))
         out = sum(float(f(ti, yi)) for name, f in built.balance.mass_sources.items()
                   if name.startswith(("break", "relief")))
-        out_k.append(w * out)
-    M_k, S_k, out_k = np.array(M_k), np.array(S_k), np.array(out_k)
-    err = M_k - M_k[0] - np.array([_trapezoid(S_k[:, j] + out_k[:, j], t) for j in range(len(TRACKED))]).T
+        return w * M, comp.source_vector(ti, yi, ctx) + w * out
+
+    M_k, rates = (np.asarray(values) for values in zip(*(at(ti, yi) for ti, yi in zip(t, ys))))
+    left_rates = {ti: at(np.nextafter(float(ti), -np.inf), yi)[1]
+                  for ti, yi in (left_limits or {}).items()}
+    integrated = np.array([_trapezoid(rate, t, {ti: value[j] for ti, value in left_rates.items()})
+                           for j, rate in enumerate(rates.T)]).T
+    err = M_k - M_k[0] - integrated
     scale = max(float(np.max(np.abs(M_k))), 1e-12)
     return {"species_mass_kg_end": dict(zip(TRACKED, map(float, M_k[-1]))),
             "species_error_rel_max": float(np.max(np.abs(err)) / scale)}

@@ -109,3 +109,34 @@ def test_backward_integration_with_tiny_residual_scale():
     assert result.t[-1] == -3.0
     assert result.ydot[0, 0] == pytest.approx(1.0)
     assert np.allclose(result.y[:, 0], np.exp(result.t), atol=5e-7, rtol=0.0)
+
+def test_failed_reused_factorization_retries_with_damped_newton(monkeypatch):
+    from solvers.newton import NewtonFailure
+
+    solver = DASSL(dt=.01, rtol=1.e-5, atol=1.e-7, jacobian_reuse=True)
+    calls = []
+
+    def failed(*args, **kwargs):
+        calls.append(1)
+        raise NewtonFailure("stale factorization")
+
+    monkeypatch.setattr(solver, "_correct_reuse", failed)
+    result = solver.solve(lambda t, y, yp: yp + y, t_span=(0., .1), y0=[1.], ydot0=[-1.],
+                          jacobian_sparsity=[[True]])
+    assert calls and result.newton_failures == 0
+    np.testing.assert_allclose(result.y[-1], [np.exp(-.1)], rtol=5.e-4)
+
+def test_solver_retries_same_step_with_newly_observed_sparse_couplings():
+    solver = DASSL(dt=.01, rtol=1.e-6, atol=1.e-7, jacobian_reuse=True)
+    probes = []
+
+    def update(t, y, yp):
+        probes.append(t)
+        return np.array([[False, True], [True, False]])
+
+    result = solver.solve(lambda t, y, yp: np.array([y[1] - t, yp[0] + y[0]]),
+                          t_span=(0., .1), y0=[0., 0.], ydot0=[0., 0.],
+                          jacobian_sparsity=np.eye(2, dtype=bool), sparsity_update=update)
+    assert probes == [.01]
+    assert result.t[1] == .01
+    np.testing.assert_allclose(result.y[-1], [0., .1], atol=1.e-9)

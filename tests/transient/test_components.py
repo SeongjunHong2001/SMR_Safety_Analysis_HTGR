@@ -101,6 +101,16 @@ def test_valve_closing_conserves_mass_and_energy_and_respects_stroke_time():
             float(reg.get(yy, "v.helium_inlet.h_instream")), rel=1e-12)       # 등엔탈피 (에너지 보존)
 
 
+def test_valve_command_history_preserves_both_sides_of_each_event():
+    system, v = _valve_system(Constant(0.0), 2.0e3)
+    actions = v.event_actions()
+    assert actions["open"](5.0) == (7.0,)
+    assert actions["close"](10.0) == (14.0,)
+    y = system.registry.initial_state()
+    assert [v.target(t, y, system.context) for t in
+            (np.nextafter(5.0, -np.inf), 5.0, np.nextafter(10.0, -np.inf), 10.0)] == [0.0, 1.0, 1.0, 0.0]
+
+
 def test_check_valve_closes_on_reverse_pressure():
     extra = dict(cracking_dp_Pa=50.0, full_open_dp_Pa=500.0)
     fwd, _ = _valve_system(None, 3.0e3, steady=True, vtype="check", **extra)

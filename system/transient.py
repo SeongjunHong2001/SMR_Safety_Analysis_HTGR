@@ -29,6 +29,7 @@ from models._inputs import ModelInputMissing
 from solvers import DASSL
 from solvers.dassl import IntegrationFailure
 from solvers.initialization import consistent_initialize
+from solvers.jacobian import finite_difference_jacobian
 from solvers.newton import NewtonFailure, NewtonOptions
 from system.builder import build_system, fingerprint_of, load_inputs, steady_parameters
 from system.scenarios import result_prefix
@@ -57,6 +58,10 @@ class TransientSettings:
     newton_rtol: float = 1.0e-8              # BDF 보정 Newton (척도 residual). 일치 초기화 허용 = rtol + atol
     newton_atol: float = 1.0e-8
     jacobian_reuse: bool = True
+
+    def __post_init__(self):
+        if not math.isfinite(self.t_end_s) or self.t_end_s <= 0:
+            raise ValueError("transient end time must be positive and finite")
 
 
 def transient_settings(inputs) -> TransientSettings:
@@ -89,29 +94,46 @@ class Event:
     fired_at: float | None = None
     detected_at: float | None = None
 
-    def due(self, t, tol=1e-12):
-        return self.fired_at is None and self.time_s is not None and self.time_s <= t + tol
+    required: bool = False
+
+    @property
+    def scheduled_at(self):
+        detected = self.time_s if self.trigger is None else self.detected_at
+        return None if detected is None else detected + self.delay_s
 
 
 def parse_events(inputs, built) -> list:
     out = []
+    names = set()
     for i, ev in enumerate(inputs.condition.get("events") or ()):
+        if not isinstance(ev, dict):
+            raise ValueError(f"event {i}: expected a mapping")
         name = ev.get("name", f"event{i}")
         action = ev.get("action")
-        if action not in built.actions:
+        if not isinstance(name, str) or not name or name in names:
+            raise ValueError(f"event {i}: name must be nonempty and unique")
+        names.add(name)
+        if not isinstance(action, str) or action not in built.actions:
             raise ValueError(f"event {name}: action {action!r} is not available (known: {sorted(built.actions)})")
-        if (ev.get("time_s") is None) == (ev.get("trigger") is None):
+        at, trig = ev.get("time_s"), ev.get("trigger")
+        if (at is None) == (trig is None):
             raise ValueError(f"event {name}: give exactly one of time_s or trigger")
-        trig = ev.get("trigger")
         if trig is not None:
-            if "output" not in trig or (("below" in trig) == ("above" in trig)):
+            if (not isinstance(trig, dict) or not isinstance(trig.get("output"), str) or not trig["output"]
+                    or (("below" in trig) == ("above" in trig))):
                 raise ValueError(f"event {name}: trigger needs output and one of below/above")
-        out.append(Event(name, action, None if ev.get("time_s") is None else float(ev["time_s"]), trig,
-                         float(ev.get("delay_s", 0.0))))
-    for ev in out:
-        if (ev.time_s is not None and (not math.isfinite(ev.time_s) or ev.time_s < 0)
-                or not math.isfinite(ev.delay_s) or ev.delay_s < 0):
-            raise ValueError(f"event {ev.name}: time and delay must be finite and nonnegative")
+            direction = "below" if "below" in trig else "above"
+            if not math.isfinite(float(trig[direction])):
+                raise ValueError(f"event {name}: trigger threshold must be finite")
+        required = ev.get("required", False)
+        if not isinstance(required, bool):
+            raise ValueError(f"event {name}: required must be true or false")
+        event = Event(name, action, None if at is None else float(at), trig,
+                      float(ev.get("delay_s", 0.0)), required=required)
+        if any(not math.isfinite(v) or v < 0 for v in (event.time_s, event.delay_s, event.scheduled_at)
+               if v is not None):
+            raise ValueError(f"event {name}: time and delay must be finite and nonnegative")
+        out.append(event)
     return out
 
 
@@ -119,11 +141,14 @@ def _trigger_value(built, t, y, trig):
     out = built.system.outputs(t, y)
     key = trig["output"]
     if key in out:
-        return float(np.max(np.atleast_1d(out[key])) if "above" in trig else np.min(np.atleast_1d(out[key])))
-    reg = built.system.registry
-    if key in reg.names:
-        return float(np.asarray(reg.get(y, key)).ravel()[0])
-    raise KeyError(f"trigger output {key!r} not found in outputs or states")
+        values = np.asarray(out[key], dtype=float)
+    elif key in built.system.registry.names:
+        values = np.asarray(built.system.registry.get(y, key), dtype=float)
+    else:
+        raise ValueError(f"trigger output {key!r} not found in outputs or states")
+    if not values.size or not np.all(np.isfinite(values)):
+        raise ValueError(f"trigger output {key!r} must be nonempty and finite")
+    return float(values.max() if "above" in trig else values.min())
 
 
 def _crossed(value, trig):
@@ -153,9 +178,17 @@ class TransientResult:
     balance: dict
     wall_s: float
     restarts: int
+    left_limits: dict = field(default_factory=dict)
+
+    def evaluation_history(self):
+        for t, y in zip(self.t, self.y):
+            left = self.left_limits.get(t)
+            if left is not None:
+                yield np.nextafter(t, -np.inf), left
+            yield t, y
 
 
-def restart_initialize(system, t, y, mask, scales, pattern, newton, *, passes=4):
+def restart_initialize(system, t, y, mask, scales, pattern, newton, *, passes=4, ydot_guess=None):
     """사건·꺾임점 재시작 일치 초기화: 미분 상태 고정, 대수 상태·변화율 풀이.
 
     Newton 수렴 기준이 첫 residual에 비례(atol + rtol·max(1, r0))하므로, 불연속 직후 큰 r0에서는 느슨하게 멈춘다.
@@ -163,87 +196,119 @@ def restart_initialize(system, t, y, mask, scales, pattern, newton, *, passes=4)
     """
     z_order = np.concatenate([np.flatnonzero(~mask), np.flatnonzero(mask)])
     pat = None if pattern is None else pattern[:, z_order]
-    yp = None
+    yp = ydot_guess
     target = newton.atol + newton.rtol
     for _ in range(passes):
-        y, yp = consistent_initialize(system.residual, t, y, mask, ydot_guess=yp, options=newton, residual_scale=scales,
-                                      jacobian_sparsity=pat)
+        try:
+            y, yp = consistent_initialize(system.residual, t, y, mask, ydot_guess=yp, options=newton,
+                                          residual_scale=scales, jacobian_sparsity=pat)
+        except NewtonFailure:
+            if pat is None:
+                raise
+            y, yp = consistent_initialize(system.residual, t, y, mask, ydot_guess=yp, options=newton,
+                                          residual_scale=scales)
         if float(np.max(np.abs(system.residual(t, y, yp) / scales))) <= target:
             break
+    else:
+        raise IntegrationFailure(f"inconsistent restart at t={t:g} s after {passes} Newton solves")
     return y, yp
 
 
-def integrate(built, y_start, settings: TransientSettings, events, *, log=print, pattern=None) -> TransientResult:
+def integrate(built, y_start, settings: TransientSettings, events, *, log=print, pattern=None, ydot_start=None) -> TransientResult:
     """Integrate up to accepted-step trigger crossings, then restart at the event."""
     system, reg = built.system, built.system.registry
     mask, scales = reg.differential_mask(), system.residual_scales()
     s = reg.scale_vector()
+    circulator = getattr(built, "parts", {}).get("main_circulator")
+    probe_zero_flow = (pattern is None and circulator is not None and circulator.mode != "prescribed_flow"
+                       and system.jacobian_sparsity is None)
     if pattern is None:
-        pattern = jacobian_pattern(system, 0.0, y_start, np.zeros_like(y_start))
+        pattern = jacobian_pattern(system, 0.0, y_start, np.zeros_like(y_start),
+                                   probe_zero_flow=probe_zero_flow)
     t, y = 0.0, np.asarray(y_start, dtype=float).copy()
-    T, Y, segments, pending = [t], [y.copy()], [], []
+    T, Y, segments = [t], [y.copy()], []
     left_limits, extra_breaks = {}, set()
     restarts = 0
     started = time.perf_counter()
     newton = NewtonOptions(max_iter=20, rtol=settings.newton_rtol, atol=settings.newton_atol)
 
     def fire_due(now):
-        fired = False
-        due = [ev for ev in events if ev.due(now)]
-        due += [ev for ft, ev in pending if ft <= now + 1e-12 and ev.fired_at is None]
-        for ev in due:
-            if ev.fired_at is not None:
-                continue
+        through = np.nextafter(now, np.inf)
+        due = [(ev.scheduled_at, i, ev) for i, ev in enumerate(events)
+               if ev.fired_at is None and ev.scheduled_at is not None and ev.scheduled_at <= through]
+        for _, _, ev in sorted(due):
             extra_breaks.update(float(b) for b in built.actions[ev.action](now) or ())
             ev.fired_at = now
-            fired = True
             log(f"    event {ev.name} ({ev.action}) at t = {now:g} s")
-        pending[:] = [(ft, ev) for ft, ev in pending if ev.fired_at is None]
-        return fired
+        return bool(due)
 
     def watch_events():
         return [ev for ev in events if ev.trigger is not None and ev.detected_at is None]
 
-    while t < settings.t_end_s - 1e-12:
-        for ev in watch_events():
-            if _crossed(_trigger_value(built, t, y, ev.trigger), ev.trigger):
-                ev.detected_at = t
-                pending.append((t + ev.delay_s, ev))
-        fired = fire_due(t)
-        if fired:
-            restarts += 1
-        # Preserve the left state for flux quadrature, and save the consistent
-        # right state at this time in the ordinary, strictly increasing history.
+    def observe_sparsity(ti, yi, ypi):
+        nonlocal pattern
+        flow = abs(float(reg.get(yi, circulator.ports()["helium_inlet"].m_dot)))
+        if flow > 0.05 * circulator.m_rated:
+            return None
+        try:
+            observed = finite_difference_jacobian(lambda z: system.residual(ti, z * s, ypi), yi / s)
+        except FloatingPointError:
+            return None
+        pattern |= observed != 0
+        return pattern
+
+    signal_breaks = set(built.breakpoints(-np.inf, np.nextafter(settings.t_end_s, np.inf)))
+    yp = ydot_start
+    while True:
         if t > 0:
             left_limits[t] = y.copy()
-        y, yp = restart_initialize(system, t, y, mask, scales, pattern, newton)
+        fired = fire_due(t)
+        # Another protection can latch on the right side of an algebraic jump.
+        while True:
+            y, yp = restart_initialize(system, t, y, mask, scales, pattern, newton, ydot_guess=yp)
+            for ev in watch_events():
+                if _crossed(_trigger_value(built, t, y, ev.trigger), ev.trigger):
+                    ev.detected_at = t
+            if not fire_due(t):
+                break
+            fired = True
+        restarts += int(fired)
         Y[-1] = y.copy()
-        bps = set(built.breakpoints(t, settings.t_end_s))
-        bps |= {b for b in extra_breaks if t < b < settings.t_end_s}
-        bps |= {ev.time_s for ev in events if ev.fired_at is None and ev.time_s is not None
-                and t < ev.time_s < settings.t_end_s}
-        bps |= {ft for ft, _ in pending if t < ft < settings.t_end_s}
-        t_next = min(bps | {settings.t_end_s})
+        if t >= settings.t_end_s:
+            break
+
+        input_edges = signal_breaks | extra_breaks
+        boundary_times = input_edges | {settings.t_end_s}
+        boundary_times.update(ev.scheduled_at for ev in events if ev.fired_at is None
+                              and ev.scheduled_at is not None)
+        t_next = min(b for b in boundary_times if b > t)
         watch = watch_events()
+        end_is_edge = t_next in input_edges
+
+        def left_time(ti):
+            return np.nextafter(ti, -np.inf) if end_is_edge and ti == t_next else ti
+
+        def segment_residual(ti, yi, ypi):
+            return system.residual(left_time(ti), yi, ypi)
 
         def crossed(ti, yi, ypi):
-            return any(_crossed(_trigger_value(built, ti, yi, ev.trigger), ev.trigger) for ev in watch)
+            return any(_crossed(_trigger_value(built, left_time(ti), yi, ev.trigger), ev.trigger) for ev in watch)
 
         solver = DASSL(dt=min(settings.dt_initial_s, t_next - t), max_order=settings.max_order,
                        rtol=settings.rtol, atol=settings.atol, max_step=settings.max_step_s,
                        residual_scale=scales, max_steps=settings.max_steps, newton_options=newton,
                        jacobian_reuse=settings.jacobian_reuse)
         try:
-            res = solver.solve(system.residual, t_span=(t, t_next), y0=y, ydot0=yp,
-                               differential_mask=mask, jacobian_sparsity=pattern,
-                               stop_condition=crossed if watch else None)
+            res = solver.solve(segment_residual, t_span=(t, t_next), y0=y, ydot0=yp,
+                               jacobian_sparsity=pattern, stop_condition=crossed if watch else None,
+                               sparsity_update=observe_sparsity if probe_zero_flow else None)
         except (IntegrationFailure, NewtonFailure) as exc:
             raise IntegrationFailure(f"segment [{t:g}, {t_next:g}] s: {exc}") from exc
         candidates = []
         for ev in watch:
-            if _crossed(_trigger_value(built, res.t[-1], res.y[-1], ev.trigger), ev.trigger):
-                v0 = _trigger_value(built, res.t[-2], res.y[-2], ev.trigger)
-                v1 = _trigger_value(built, res.t[-1], res.y[-1], ev.trigger)
+            v1 = _trigger_value(built, left_time(res.t[-1]), res.y[-1], ev.trigger)
+            if _crossed(v1, ev.trigger):
+                v0 = _trigger_value(built, left_time(res.t[-2]), res.y[-2], ev.trigger)
                 lim = float(ev.trigger.get("below", ev.trigger.get("above")))
                 frac = 0.0 if v1 == v0 else float(np.clip((lim - v0) / (v1 - v0), 0.0, 1.0))
                 candidates.append((float(res.t[-2] + frac * (res.t[-1] - res.t[-2])), ev))
@@ -251,6 +316,7 @@ def integrate(built, y_start, settings: TransientSettings, events, *, log=print,
         T.extend(map(float, res.t[1:n_keep]))
         Y.extend(row.copy() for row in res.y[1:n_keep])
         t, y = float(res.t[n_keep - 1]), res.y[n_keep - 1].copy()
+        yp = res.ydot[n_keep - 1]
         segments.append(SegmentRecord(float(res.t[0]), t, n_keep - 1, int(res.rejected_steps),
                                       int(np.sum(res.newton_iterations)),
                                       int(max(res.orders)) if len(res.orders) else 0,
@@ -260,27 +326,26 @@ def integrate(built, y_start, settings: TransientSettings, events, *, log=print,
             for tc, ev in candidates:
                 if abs(tc - t_cross) <= 1e-10 * max(1.0, abs(t_cross)):
                     ev.detected_at = t_cross
-                    pending.append((t_cross + ev.delay_s, ev))
                     log(f"    trigger {ev.name} at t = {t_cross:.6g} s")
-            if t_cross > t + 1e-12:
-                y, yp = restart_initialize(system, t, y, mask, scales, pattern, newton)
+            if t_cross > t:
                 short = DASSL(dt=min(settings.dt_initial_s, t_cross - t), max_order=settings.max_order,
                               rtol=settings.rtol, atol=settings.atol, max_step=settings.max_step_s,
                               residual_scale=scales, newton_options=newton,
                               jacobian_reuse=settings.jacobian_reuse).solve(
-                                  system.residual, t_span=(t, t_cross), y0=y, ydot0=yp,
-                                  differential_mask=mask, jacobian_sparsity=pattern)
+                                  segment_residual, t_span=(t, t_cross), y0=y, ydot0=yp,
+                                  jacobian_sparsity=pattern)
                 T.extend(map(float, short.t[1:]))
                 Y.extend(row.copy() for row in short.y[1:])
                 segments.append(SegmentRecord(t, t_cross, len(short.orders), int(short.rejected_steps),
                                               int(np.sum(short.newton_iterations)),
                                               int(max(short.orders)) if len(short.orders) else 0, 0.0))
-                t, y = t_cross, short.y[-1].copy()
+                t, y, yp = t_cross, short.y[-1].copy(), short.ydot[-1]
         log(f"  segment → t = {t:.6g} s")
     T_arr, Y_arr = np.asarray(T), np.vstack(Y)
     balance = conservation.transient_balance(built, T_arr, Y_arr, energy_scale_W=settings.energy_scale_W,
                                              left_limits=left_limits)
-    return TransientResult(T_arr, Y_arr, segments, events, balance, time.perf_counter() - started, restarts)
+    return TransientResult(T_arr, Y_arr, segments, events, balance, time.perf_counter() - started, restarts,
+                           left_limits)
 
 
 # =====================================================================
@@ -314,11 +379,12 @@ class TransientReport:
         adiabatic_missing = [k for k, v in self.built.adiabatic.items() if v.get("basis") == "missing_data"]
         return {"code_complete": True,
                 "code_complete_note": "활성 모델 모두 표준 경로에서 조립·계산됨 (tests/transient 구성요소·계통 시험)",
-                "data_validated": not unvalidated and not adiabatic_missing,
+                "data_validated": False,
                 "unvalidated_inputs_[가정]": unvalidated,
                 "synthetic_test_only_inputs": synthetic,
                 "adiabatic_by_missing_data": adiabatic_missing,
-                "independent_comparison": self.inputs.condition.get("comparison") or {}}
+                "independent_comparison": {},
+                 "reference_values": self.inputs.condition.get("comparison") or {}}
 
     def metadata(self) -> dict:
         b = self.built
@@ -337,7 +403,7 @@ class TransientReport:
                            "transient": {**vars(self.settings), "restarts": r.restarts, "wall_s": r.wall_s,
                                          "segments": [vars(sg) for sg in r.segments]}},
                 "events": [dict(name=e.name, action=e.action, time_s=e.time_s, trigger=e.trigger,
-                                detected_at=e.detected_at, fired_at=e.fired_at) for e in r.events],
+                                detected_at=e.detected_at, fired_at=e.fired_at, required=e.required) for e in r.events],
                 "conservation": {k: v for k, v in r.balance.items() if not isinstance(v, np.ndarray)},
                 "summary_initial": self.summary_initial, "summary_final": self.summary_final,
                 "range_checks": self.ranges, "judgement": self.judgement,
@@ -359,14 +425,25 @@ def _acceptance_limits(condition, available):
     return limits
 
 
+def _conservation_limits(condition, mass_tol=1e-4, energy_tol=1e-3):
+    limits = {"mass_error_rel_max": mass_tol, "energy_error_rel_max": energy_tol,
+              "species_error_rel_max": 1e-3}
+    declared = condition.get("conservation_acceptance", {})
+    if not isinstance(declared, dict) or declared.keys() - limits.keys():
+        raise ValueError("conservation_acceptance must contain known relative error limits")
+    limits.update({key: float(value) for key, value in declared.items()})
+    if any(not math.isfinite(value) or value <= 0 for value in limits.values()):
+        raise ValueError("conservation limits must be positive and finite")
+    return limits
+
+
 def judge(report: TransientReport, *, mass_tol=1e-4, energy_tol=1e-3) -> dict:
-    """Judge every stored accepted state, without downsampling safety criteria."""
     built, res = report.built, report.result
     first = summary(built, res.t[0], res.y[0])
     numeric = {key for key, value in first.items() if isinstance(value, (float, np.floating))}
     limits = _acceptance_limits(built.inputs.condition, numeric)
     maxima = {key: -math.inf for key in limits}
-    for ti, yi in zip(res.t, res.y):
+    for ti, yi in res.evaluation_history():
         values = summary(built, ti, yi)
         for key in limits:
             maxima[key] = float(np.maximum(maxima[key], float(values[key])))
@@ -374,10 +451,21 @@ def judge(report: TransientReport, *, mass_tol=1e-4, energy_tol=1e-3) -> dict:
                     "pass": bool(np.isfinite(maxima[key]) and maxima[key] <= float(limit))}
               for key, limit in limits.items()}
     bal = res.balance
-    conserved = (bal["mass_error_rel_max"] <= mass_tol and bal["energy_error_rel_end"] <= energy_tol)
+    limits = _conservation_limits(built.inputs.condition, mass_tol, energy_tol)
+    if "species_error_rel_max" not in bal and "species_error_rel_max" not in (
+            built.inputs.condition.get("conservation_acceptance") or {}):
+        limits.pop("species_error_rel_max")
+    checks = {key: {"limit": limit, "computed": bal.get(key),
+                    "pass": bool(key in bal and np.isfinite(bal[key]) and bal[key] <= limit)}
+              for key, limit in limits.items()}
+    events = {ev.name: {"fired_at": ev.fired_at, "pass": ev.fired_at is not None}
+              for ev in res.events if ev.required}
+    conserved = all(row["pass"] for row in checks.values())
+    protected = all(row["pass"] for row in events.values())
     ranges = bool(report.ranges.get("all_within", True))
-    return {"acceptance": accept, "conservation_pass": bool(conserved), "range_pass": ranges,
-            "pass": bool(all(row["pass"] for row in accept.values()) and conserved and ranges)}
+    return {"acceptance": accept, "conservation": checks, "conservation_pass": conserved,
+            "required_events": events, "events_pass": protected, "range_pass": ranges,
+            "pass": all(row["pass"] for row in accept.values()) and conserved and protected and ranges}
 
 
 def write_transient_outputs(report: TransientReport, out_dir: Path) -> dict:
@@ -429,17 +517,19 @@ def run_transient_scenario(scenario, condition=None, *, assumptions=(), config_d
     log(f"[{scenario}/{inputs.condition_name}] steady system: {steady_built.system.registry.size} unknowns")
     initial = summary(steady_built, 0.0, steady_built.system.registry.initial_state())
     _acceptance_limits(inputs.condition, {k for k, v in initial.items() if isinstance(v, (float, np.floating))})
+    _conservation_limits(inputs.condition)
     steady = solve_steady(steady_built, run_settings)
     log(f"  steady: {steady.newton_iterations} Newton, residual {steady.residual_norm:.2e} ({steady.wall_s:.1f} s)")
     ver = verify_steady(steady, run_settings)
     log(f"  transfer → transient system ({ver.built.system.registry.size} unknowns), consistent residual "
         f"{ver.residual_norm:.2e}; calibrated {sorted(ver.calibrated)}")
     events = parse_events(inputs, ver.built)
-    result = integrate(ver.built, ver.y, tset, events, log=log)
+    result = integrate(ver.built, ver.y, tset, events, log=log, ydot_start=ver.initial_ydot)
     report = TransientReport(inputs, steady, ver, result, tset, run_settings, started_utc=started)
     report.summary_initial = summary(ver.built, 0.0, ver.y)
     report.summary_final = summary(ver.built, float(result.t[-1]), result.y[-1])
-    report.ranges = range_checks(ver.built, result.t, result.y)
+    check_t, check_y = zip(*result.evaluation_history())
+    report.ranges = range_checks(ver.built, check_t, check_y)
     report.judgement = judge(report)
     log(f"  done: t = {result.t[-1]:g} s, {sum(s.accepted_steps for s in result.segments)} steps, "
         f"{result.restarts} restarts, mass err {result.balance['mass_error_rel_max']:.1e}, energy err (end) "

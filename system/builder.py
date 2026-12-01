@@ -213,7 +213,10 @@ def load_inputs(scenario="steady_state", condition=None, *, config_dir=None, ass
             raise KeyError(f"{_rel(paths['scenario'])}: initial_condition {base_name!r} not found")
         base_cond = copy.deepcopy(b_conds[b_cond])
         transient_keys = {k: v for k, v in cond.items() if k not in ("initial_condition", "overrides")}
-        cond = _deep_merge(_deep_merge(base_cond, cond.get("overrides") or {}), transient_keys)
+        inherited = base_cond
+        if (scen.get("solution") or {}).get("method") == "transient":
+            inherited = {k: v for k, v in base_cond.items() if k != "acceptance"}
+        cond = _deep_merge(_deep_merge(inherited, cond.get("overrides") or {}), transient_keys)
         paths["initial_condition"] = b_path
     applied: list[Assumption] = []
     files = {k: _rel(p) for k, p in paths.items()}
