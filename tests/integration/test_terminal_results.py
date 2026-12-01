@@ -82,6 +82,19 @@ def test_menu_default_and_no_accidental_demo(monkeypatch, capsys):
     assert '[5]' not in text
 
 
+def test_open_path_without_desktop_opener_prints_path(tmp_path, monkeypatch, capsys):
+    from hamster import terminal
+
+    monkeypatch.setattr(terminal.shutil, 'which', lambda _: None)
+    path = tmp_path / 'results'
+
+    terminal.open_path(path)
+
+    output = capsys.readouterr().out
+    assert str(path.resolve()) in output
+    assert '파일 탐색기' in output
+
+
 @pytest.mark.parametrize('flag', ['--log-every-steps', '--log-every-seconds'])
 def test_log_interval_cli_overrides_are_removed(flag):
     from main import main

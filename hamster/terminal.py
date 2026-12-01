@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from datetime import datetime
@@ -26,7 +27,12 @@ def open_path(path):
     if os.name == 'nt':
         os.startfile(path)
     else:
-        subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open', path])
+        opener = 'open' if sys.platform == 'darwin' else 'xdg-open'
+        executable = shutil.which(opener)
+        if executable is None:
+            print(f'파일 열기 도구({opener})를 찾을 수 없습니다. 파일 탐색기에서 다음 경로를 여세요: {path}')
+            return
+        subprocess.Popen([executable, path])
 
 
 def choose_variables(ds):
