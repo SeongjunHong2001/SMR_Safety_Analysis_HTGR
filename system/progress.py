@@ -49,7 +49,8 @@ class IntegrationProgress:
             return
         now = time.perf_counter()
         if phase == 'rejected':
-            self.log(f"{prefix} RETRY step={self.step_offset + event['steps']} t={t:.6g} s -> {event['attempted_t']:.6g} s "
+            status = 'RETRY' if event.get('will_retry', True) else 'FAILED'
+            self.log(f"{prefix} {status} step={self.step_offset + event['steps']} t={t:.6g} s -> {event['attempted_t']:.6g} s "
                      f"dt={event['step']:.3g} s order={event['order']} "
                      f"rejected={event['rejected_steps']}: {event['reason']}")
             return
@@ -64,7 +65,8 @@ class IntegrationProgress:
                 self.log(f'{prefix} completed: step={steps} t={t:g} s')
             return
         percent = 100 * (t - event['t_start']) / (event['t_end'] - event['t_start'])
+        lte = '' if event['error_norm'] is None else f"LTE={event['error_norm']:.2e} "
         self.log(f"{prefix} step={steps} t={t:.6g}/{event['t_end']:g} s ({percent:.1f}%) "
                  f"dt={event['step']:.3g} s order={event['order']} "
-                 f"LTE={event['error_norm']:.2e} Newton={event['newton_iterations']} "
+                 f"{lte}Newton={event['newton_iterations']} "
                  f"rejected={event['rejected_steps']} wall={now-self.started:.1f} s")

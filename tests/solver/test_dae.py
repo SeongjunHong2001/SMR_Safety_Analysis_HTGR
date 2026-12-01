@@ -110,6 +110,43 @@ def test_backward_integration_with_tiny_residual_scale():
     assert result.ydot[0, 0] == pytest.approx(1.0)
     assert np.allclose(result.y[:, 0], np.exp(result.t), atol=5e-7, rtol=0.0)
 
+@pytest.mark.parametrize('span, expected_times', [
+    ((0., .95), [0., .3, .6, .9, .95]),
+    ((0., .9), [0., .3, .6, .9]),
+    ((1., .05), [1., .7, .4, .1, .05]),
+])
+def test_fixed_backward_euler_solves_dae_on_requested_grid(span, expected_times):
+    residual_times = set()
+
+    def residual(t, y, yp):
+        residual_times.add(t)
+        return np.array([yp[0] + 2 * y[0], y[1] - 3 * y[0]])
+
+    solver = DASSL(method='BackwardEuler', dt=.3, rtol=1e-10, atol=1e-12)
+    result = solver.solve(residual, t_span=span, y0=[1., 0.], differential_mask=[True, False])
+    np.testing.assert_allclose(result.t, expected_times, rtol=0, atol=1e-15)
+    np.testing.assert_allclose(result.y[1:, 0], result.y[:-1, 0] / (1 + 2 * np.diff(result.t)), rtol=1e-10)
+    np.testing.assert_allclose(result.y[:, 1], 3 * result.y[:, 0], rtol=1e-10)
+    assert result.t[-1] == span[1]
+    assert residual_times == set(result.t)
+    assert np.all(result.orders == 1)
+    assert np.isnan(result.error_norms).all() and result.rejected_steps == 0
+
+
+def test_fixed_backward_euler_reports_newton_failure_at_requested_step():
+    def residual(t, y, yp):
+        if t > .2:
+            raise FloatingPointError('outside the model domain')
+        return yp + y
+
+    events = []
+    solver = DASSL(method='BackwardEuler', dt=.3)
+    with pytest.raises(IntegrationFailure, match='Backward Euler step failed.*outside the model domain'):
+        solver.solve(residual, t_span=(0., 1.), y0=[1.], ydot0=[-1.], progress=events.append)
+    assert [e['phase'] for e in events] == ['initializing', 'started', 'rejected']
+    assert events[-1]['attempted_t'] == .3 and not events[-1]['will_retry']
+
+
 def test_failed_reused_factorization_retries_with_damped_newton(monkeypatch):
     from solvers.newton import NewtonFailure
 

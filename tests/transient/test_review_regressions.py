@@ -50,7 +50,8 @@ def test_protection_stops_before_a_later_model_failure(monkeypatch):
     assert result.y[i, 1] == pytest.approx(0., abs=1e-8)
 
 
-def test_multiple_triggers_fire_in_crossing_order_with_delay(monkeypatch):
+@pytest.mark.parametrize('method', ['DASSL', 'BackwardEuler'])
+def test_multiple_triggers_fire_in_crossing_order_with_delay(monkeypatch, method):
     reg = StateRegistry()
     reg.register("x", kind="differential", unit="-", initial=0., scale=1.)
     calls = []
@@ -62,10 +63,14 @@ def test_multiple_triggers_fire_in_crossing_order_with_delay(monkeypatch):
     monkeypatch.setattr(transient.conservation, "transient_balance", lambda *a, **kw: {})
     events = [transient.Event("late", "late", trigger={"output": "x", "above": .12}),
               transient.Event("early", "early", trigger={"output": "x", "above": .08}, delay_s=.01)]
-    transient.integrate(built, reg.initial_state(), transient.TransientSettings(.2, .15, 1e-5, 1e-7, .15),
-                        events, pattern=np.ones((1, 1), bool), log=lambda *a: None)
+    settings = transient.TransientSettings(.2, .15, 1e-5, 1e-7, .15, method=method)
+    result = transient.integrate(built, reg.initial_state(), settings, events,
+                                 pattern=np.ones((1, 1), bool), log=lambda *a: None)
     assert [name for name, _ in calls] == ["early", "late"]
     assert [t for _, t in calls] == pytest.approx([.09, .12], abs=1e-8)
+    if method == 'BackwardEuler':
+        assert result.t == pytest.approx([0., .08, .09, .12, .2], abs=1e-8)
+        assert all(s.max_order == 1 for s in result.segments if s.accepted_steps)
 
 
 def _report(limits, values):

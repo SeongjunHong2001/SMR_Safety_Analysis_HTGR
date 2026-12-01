@@ -55,9 +55,10 @@ class TransientSettings:
     max_steps: int = 200_000
     output_every: int = 1                    # 수용 스텝 n개마다 출력 (CSV)
     energy_scale_W: float | None = None
-    newton_rtol: float = 1.0e-8              # BDF 보정 Newton (척도 residual). 일치 초기화 허용 = rtol + atol
+    newton_rtol: float = 1.0e-8              # 적분 보정 Newton (척도 residual). 일치 초기화 허용 = rtol + atol
     newton_atol: float = 1.0e-8
     jacobian_reuse: bool = True
+    method: str = 'DASSL'
 
     def __post_init__(self):
         if not math.isfinite(self.t_end_s) or self.t_end_s <= 0:
@@ -81,7 +82,7 @@ def transient_settings(inputs) -> TransientSettings:
                              float(tr["max_step_s"]), int(tr.get("max_order", 5)), int(tr.get("max_steps", 200_000)),
                              int(tr.get("output_every", 1)), tr.get("energy_scale_W"),
                              float(tr.get("newton_rtol", 1.0e-8)), float(tr.get("newton_atol", 1.0e-8)),
-                             bool(tr.get("jacobian_reuse", True)))
+                             bool(tr.get("jacobian_reuse", True)), method=tr.get("method", "DASSL"))
 
 
 @dataclass
@@ -232,6 +233,12 @@ def integrate(built, y_start, settings: TransientSettings, events, *, log=print,
     started = time.perf_counter()
     newton = NewtonOptions(max_iter=20, rtol=settings.newton_rtol, atol=settings.newton_atol)
 
+    def segment_solver(duration):
+        return DASSL(dt=min(settings.dt_initial_s, duration), max_order=settings.max_order,
+                     rtol=settings.rtol, atol=settings.atol, max_step=settings.max_step_s,
+                     residual_scale=scales, max_steps=settings.max_steps, newton_options=newton,
+                     jacobian_reuse=settings.jacobian_reuse, method=settings.method)
+
     def fire_due(now):
         through = np.nextafter(now, np.inf)
         due = [(ev.scheduled_at, i, ev) for i, ev in enumerate(events)
@@ -294,10 +301,7 @@ def integrate(built, y_start, settings: TransientSettings, events, *, log=print,
         def crossed(ti, yi, ypi):
             return any(_crossed(_trigger_value(built, left_time(ti), yi, ev.trigger), ev.trigger) for ev in watch)
 
-        solver = DASSL(dt=min(settings.dt_initial_s, t_next - t), max_order=settings.max_order,
-                       rtol=settings.rtol, atol=settings.atol, max_step=settings.max_step_s,
-                       residual_scale=scales, max_steps=settings.max_steps, newton_options=newton,
-                       jacobian_reuse=settings.jacobian_reuse)
+        solver = segment_solver(t_next - t)
         try:
             res = solver.solve(segment_residual, t_span=(t, t_next), y0=y, ydot0=yp,
                                jacobian_sparsity=pattern, stop_condition=crossed if watch else None,
@@ -328,12 +332,9 @@ def integrate(built, y_start, settings: TransientSettings, events, *, log=print,
                     ev.detected_at = t_cross
                     log(f"    trigger {ev.name} at t = {t_cross:.6g} s")
             if t_cross > t:
-                short = DASSL(dt=min(settings.dt_initial_s, t_cross - t), max_order=settings.max_order,
-                              rtol=settings.rtol, atol=settings.atol, max_step=settings.max_step_s,
-                              residual_scale=scales, newton_options=newton,
-                              jacobian_reuse=settings.jacobian_reuse).solve(
-                                  segment_residual, t_span=(t, t_cross), y0=y, ydot0=yp,
-                                  jacobian_sparsity=pattern)
+                short = segment_solver(t_cross - t).solve(
+                    segment_residual, t_span=(t, t_cross), y0=y, ydot0=yp, jacobian_sparsity=pattern,
+                )
                 T.extend(map(float, short.t[1:]))
                 Y.extend(row.copy() for row in short.y[1:])
                 segments.append(SegmentRecord(t, t_cross, len(short.orders), int(short.rejected_steps),

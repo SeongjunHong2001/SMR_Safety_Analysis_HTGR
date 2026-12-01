@@ -1,6 +1,6 @@
 solver:
-  method: DASSL
-  dt: 0.1  # initial step in seconds
+  method: DASSL  # DASSL or BackwardEuler
+  dt: 0.1  # initial step for DASSL, fixed step for BackwardEuler (seconds)
   max_order: 5
   rtol: 1.0e-6
   atol: 1.0e-8

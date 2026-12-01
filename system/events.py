@@ -94,7 +94,7 @@ def event_settings(inputs, settings):
     if not isinstance(config, dict):
         raise ValueError('solution.transient must be a mapping')
     result = dict(config)
-    allowed = {'t_end_s', 'dt_initial_s', 'rtol', 'atol', 'max_step_s', 'max_order', 'acceptance'}
+    allowed = {'t_end_s', 'dt_initial_s', 'rtol', 'atol', 'max_step_s', 'max_order', 'acceptance', 'method'}
     if set(result) - allowed:
         raise ValueError(f'Unknown solution.transient keys: {sorted(set(result) - allowed)}')
     for key in ('t_end_s', 'dt_initial_s', 'rtol', 'atol', 'max_step_s'):
@@ -178,7 +178,7 @@ def event_settings(inputs, settings):
     if initial['core.power'] <= 0:
         raise ValueError('Event scenarios require positive initial reactor power')
     DASSL(dt=result['dt_initial_s'], rtol=result['rtol'], atol=result['atol'],
-          max_step=result['max_step_s'], max_order=result.get('max_order', 5))
+          max_step=result['max_step_s'], max_order=result.get('max_order', 5), method=result.get('method', 'DASSL'))
     return result
 
 
@@ -200,7 +200,7 @@ class EventResult:
     def metadata(self):
         return {'events': self.events, 'inputs': {k: v.metadata() for k, v in self.signals.items()}, 'initial_power_W': self.schedule.initial_W,
                 'initial_summary': self.initial_summary, 'final_summary': self.final_summary,
-                'extrema': self.extrema, 'segments': self.segments, 'wall_s': self.wall_s,
+                'extrema': self.extrema, 'segments': self.segments, 'wall_s': self.wall_s, 'method': self.result.method,
                 'post_event_balance': self.balance, 'whole_history_balance': self.whole_balance,
                 'sg_U_fixed_W_m2K': self.initial_summary.get('sg_overall_U_W_m2K'),
                 't_end_s': float(self.result.t[-1]),

@@ -55,6 +55,7 @@ class HoldSettings:
     atol: float
     max_step_s: float
     max_order: int = 5
+    method: str = 'DASSL'
 
 
 @dataclass(frozen=True)
@@ -99,7 +100,7 @@ def settings_from_scenario(inputs) -> RunSettings:
     if h is not None:
         hold = HoldSettings(*(float(req(h, k, "hold_transient.")) for k in
                               ("t_end_s", "dt_initial_s", "rtol", "atol", "max_step_s")),
-                            max_order=int(h.get("max_order", 5)))
+                            max_order=int(h.get("max_order", 5)), method=h.get("method", "DASSL"))
         if not np.isfinite(hold.t_end_s) or hold.t_end_s <= 0:
             raise ValueError(f"{sf}: solution.hold_transient.t_end_s must be positive and finite")
     return RunSettings(newton=newton, sparse_jacobian=jacobian == "sparse_finite_difference",
@@ -306,8 +307,8 @@ def run_hold(ver: Verification, hold: HoldSettings, settings: RunSettings, *, lo
     pattern = (jacobian_pattern(system, 0.0, ver.y, np.zeros_like(ver.y)) if settings.sparse_jacobian else None)
     s = reg.scale_vector()
     solver = DASSL(dt=hold.dt_initial_s, max_order=hold.max_order, rtol=hold.rtol, atol=hold.atol,
-                   max_step=hold.max_step_s, residual_scale=scales)
-    # DASSL performs consistent initialization and reorders the pattern itself.
+                   max_step=hold.max_step_s, residual_scale=scales, method=hold.method)
+    # The integrator performs consistent initialization and reorders the pattern itself.
     result = solver.solve(system.residual, t_span=(0.0, hold.t_end_s), y0=ver.y, differential_mask=mask,
                           jacobian_sparsity=pattern,
                           preflight=lambda t, y, yd, cj: system.validate_for_solve(t, y, yd, cj=cj,
@@ -690,13 +691,14 @@ def run_events(ver, hold, settings, config, *, log, progress_options=None):
         segment_system = segment_built.system
         solver = DASSL(dt=config['dt_initial_s'], rtol=config['rtol'], atol=config['atol'],
                        max_step=config['max_step_s'], max_order=config.get('max_order', 5),
-                       residual_scale=system.residual_scales(), newton_options=settings.newton)
+                       residual_scale=system.residual_scales(), newton_options=settings.newton,
+                       method=config.get('method', 'DASSL'))
         piece = solver.solve(segment_system.residual, t_span=(left, right), y0=initial,
                              differential_mask=segment_system.registry.differential_mask(), jacobian_sparsity=pattern,
                              progress=IntegrationProgress(log, progress_options, label='transient',
                                                           step_offset=sum(len(p.orders) for p in pieces)))
         pieces.append(piece)
-        segments.append({'start_s': left, 'end_s': right, 'accepted_steps': len(piece.orders),
+        segments.append({'start_s': left, 'end_s': right, 'accepted_steps': len(piece.orders), 'method': piece.method,
                          'rejected_steps': piece.rejected_steps})
         initial, left = piece.y[-1], right
     # At a step boundary retain one CSV row with the right-side algebraic
@@ -713,6 +715,7 @@ def run_events(ver, hold, settings, config, *, log, progress_options=None):
         y=np.vstack([row if i == 0 else row[1:] for i, row in enumerate(ys)]),
         ydot=np.vstack([row if i == 0 else row[1:] for i, row in enumerate(yps)]),
         newton_iterations=np.concatenate([p.newton_iterations for p in pieces]),
+        method=' + '.join(dict.fromkeys(p.method for p in pieces)),
         orders=np.concatenate([p.orders for p in pieces]), error_norms=np.concatenate([p.error_norms for p in pieces]),
         error_test_failures=sum(p.error_test_failures for p in pieces),
         newton_failures=sum(p.newton_failures for p in pieces))

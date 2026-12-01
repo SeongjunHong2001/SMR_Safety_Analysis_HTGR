@@ -99,11 +99,12 @@ def test_step_quadrature_uses_left_limit_on_preceding_interval():
     np.testing.assert_array_equal(integral, [0, 10, 10])
 
 
-@pytest.mark.parametrize('target,kind,data', [
-    ('core.power', 'previous', [[0, 350e6], [1, 349650000]]),
-    ('main_circulator.mass_flow', 'linear', [[0, 157.1], [1, 157.1], [1.2, 156.9429]]),
+@pytest.mark.parametrize('target,kind,data,method', [
+    ('core.power', 'previous', [[0, 350e6], [1, 349650000]], 'DASSL'),
+    ('main_circulator.mass_flow', 'linear', [[0, 157.1], [1, 157.1], [1.2, 156.9429]], 'DASSL'),
+    ('core.power', 'previous', [[0, 350e6], [1, 349650000]], 'BackwardEuler'),
 ])
-def test_real_table_runner_preserves_history_and_control_binding(tmp_path, target, kind, data):
+def test_real_table_runner_preserves_history_and_control_binding(tmp_path, target, kind, data, method):
     import yaml
     from system.builder import ROOT
     from system.simulation import run_scenario
@@ -114,8 +115,8 @@ def test_real_table_runner_preserves_history_and_control_binding(tmp_path, targe
     scenario.pop('events')
     scenario['inputs'] = {target: {'unit': 'W' if target == 'core.power' else 'kg/s',
                                     'interpolation': kind, 'data': data}}
-    scenario['solution']['hold_transient'].update(t_end_s=1.0, max_step_s=.5)
-    scenario['solution']['transient'].update(t_end_s=1.5, dt_initial_s=.025, max_step_s=.1)
+    scenario['solution']['hold_transient'].update(t_end_s=1.0, max_step_s=.5, method=method)
+    scenario['solution']['transient'].update(t_end_s=1.5, dt_initial_s=.025, max_step_s=.1, method=method)
     (config / 'scenarios/check_table.yaml').write_text(yaml.safe_dump(scenario), encoding='utf-8')
     report = run_scenario('check_table', config_dir=config, write=False, log=lambda _: None)
     event = report.event_transient
@@ -132,3 +133,7 @@ def test_real_table_runner_preserves_history_and_control_binding(tmp_path, targe
         assert norm < 1e-6
     assert report.checks['hold_verified']
     assert event.balance['mass_error_rel_max'] < 1e-7
+    if method == 'BackwardEuler':
+        assert event.result.method == event.segments[0]['method'] == report.hold.result.method
+        assert np.all(event.result.orders == 1)
+        np.testing.assert_allclose(np.diff(event.result.t[event.result.t >= 1]), .025, rtol=0, atol=1e-15)
