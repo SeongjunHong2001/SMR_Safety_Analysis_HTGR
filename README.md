@@ -39,11 +39,14 @@ python main.py --scenario flow_table_linear.yaml --calibration config/calibratio
 
 ## 우선 검토 사례
 
-| 검토 대상 | `transient_cases.yaml` 조건 | 기본 종료 시각 | 기존 수치 검산 |
+| 검토 대상 | `transient_cases.yaml` 조건 | 기본 종료 시각 | 출력 감소 시작 |
 | --- | --- | ---: | --- |
-| 감압 전도냉각(DCC) 초기 응답 | `break_depressurization` | 300초 | 120초 통과. 장시간 저유량 수렴은 미해결 |
-| 가압 전도냉각(PCC) 초기 응답 | `natural_circulation` | 430초 | 430초 통과 |
-| 강제유량 감소·상실(LOFC) 응답 | `circulator_trip` | 300초 | 300초 통과. 저유량 스크램 4.46초 |
+| 감압 전도냉각(DCC) 초기 응답 | `break_depressurization` | 300초 | 2초 |
+| 가압 전도냉각(PCC) 초기 응답 | `natural_circulation` | 430초 | 1초 |
+| 강제유량 감소·상실(LOFC) 응답 | `circulator_trip` | 300초 | 순환기 유량 125 kg/s 미만 검출 후 0.5초 |
+
+노심에는 지정 총열출력 이력을 사용한다. 제어봉 삽입·인출 효과는 각각 출력 감소·증가로 입력한다.
+정지 후 잔열도 같은 이력에 포함한다. 중성자 동특성과 물·공기 유입은 프로젝트 범위에서 제외한다.
 
 `circulator_trip`은 순환기 트립 후 관성 감속으로 유량을 계산한다. 지정 유량 감소를 확인할 때는 `flow_table_linear.yaml`을 사용한다.
 
@@ -55,8 +58,9 @@ python main.py --transient transient_cases --condition circulator_trip --assumpt
 문헌·공학 추정값의 출처와 가정은 추정 파일의 `meta.evidence`에 있다. 적용한 값은 결과의 `assumptions`에 기록된다.
 `test_only_transient_inputs.yaml`은 코드 회귀시험 전용이다. 한 실행에는 추정 파일 또는 시험 파일 중 하나를 선택한다.
 
-현재 세 사례는 정상조건의 SG-0과 고정 온도 RCCS-0 경계를 사용한다. 표는 초기 응답에 대한 수치 검산 범위다.
-장시간 전도냉각의 계산 범위와 남은 검증은 [모델·개발·검증 안내](docs/model.md#우선-검토-사례)를 참고한다.
+세 사례는 정상조건의 SG-0과 고정 온도 RCCS-0 경계를 사용한다. 지정 출력 이력을 적용한 과도 계산과 장시간 저유량 수렴 확인이 남아 있다.
+사고 응답은 DCC의 압력·파단 유량, PCC의 주루프 유량, LOFC의 보호 사건 시각과 총열출력 시계열에서 확인한다.
+출력 이력의 가정과 계산 범위는 [모델·개발·검증 안내](docs/model.md#우선-검토-사례)를 참고한다.
 
 ## 상세 안내
 

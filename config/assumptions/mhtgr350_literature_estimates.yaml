@@ -8,16 +8,6 @@ meta:
   source: "사용자 첨부: MHTGR-350 미확보 입력 조사 및 추론 정리, [1]–[10]"
   date: "2026-12-01"
   evidence:
-    kinetics:
-      keys: [operation.reactor.kinetics.generation_time_s, operation.reactor.kinetics.scram.insertion_time_s]
-      status: analogous_reactor_estimate
-      generation_time_range_s: [3.0e-4, 8.0e-4]
-      insertion_time_range_s: [5.0, 15.0]
-      source: "첨부 [1]–[2]; ANL/NSE-22/59 §2.4 (PB-HTGR Λ=6.519e-4 s), HTTR/HTR-10 유사값"
-      urls:
-        - https://publications.anl.gov/anlpubs/2022/09/177957.pdf
-        - https://www.tandfonline.com/doi/pdf/10.1080/18811248.2002.9715285
-      note: "Λ는 MHTGR 직접값이 아니다. 삽입 10 s는 기계적 행정이며 사건 검출·트립 지연과 별개."
     circulator:
       keys: [geometry.compressor.rotational_inertia_kg_m2, operation.compressor.performance_curve, operation.compressor.torque_curve]
       status: engineering_estimate_not_manufacturer_map
@@ -186,10 +176,6 @@ geometry:
     HS-13:
       outer: {temperature_K: 313.15, h_W_m2K: 7.5, emissivity: 0.8, enclosure_emissivity: 0.9}
 operation:
-  reactor:
-    kinetics:
-      generation_time_s: 6.5e-4
-      scram: {insertion_time_s: 10.0}
   compressor:
     performance_curve: {c0: 1.45, c1: 0.10, c2: 0.55}
     torque_curve: {b0: 0.40, b1: 1.20, b2: -0.60}

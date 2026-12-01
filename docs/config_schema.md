@@ -148,13 +148,13 @@ python main.py --scenario flow_reduction.yaml --condition system_loop --calibrat
 ## 장치 사건과 물리 과도해석
 
 `config/scenarios/transient_cases.yaml`은 `solution.method: transient`를 사용하는 물리 모델 예제다.
-우선 세 조건의 사건 순서와 검산 내역은 [모델 안내](model.md#우선-검토-사례)에 있다.
+우선 세 조건의 사건 순서와 계산 범위은 [모델 안내](model.md#우선-검토-사례)에 있다.
 
 | 입력으로 구분할 사례 | 실행 조건 | 먼저 볼 출력 |
 | --- | --- | --- |
-| 파단을 동반한 감압 전도냉각 초기 응답 | `break_depressurization` | `p_sys`, `break.m_dot`, 트립·스크램 시각 |
-| 파단 경계가 없는 가압 전도냉각 초기 응답 | `natural_circulation` | `p_sys`, `main_circulator.m_dot`, `core.power.P_decay` |
-| 주순환기 트립에 의한 강제유량 감소·상실 | `circulator_trip` | `main_circulator.omega`, `main_circulator.m_dot`, 스크램 검출·동작 시각 |
+| 파단을 동반한 감압 전도냉각 초기 응답 | `break_depressurization` | `p_sys`, `break.m_dot`, `core.power.P_total`, 트립·출력 감소 시각 |
+| 파단 경계가 없는 가압 전도냉각 초기 응답 | `natural_circulation` | `p_sys`, `main_circulator.m_dot`, `core.power.P_total` |
+| 주순환기 트립에 의한 강제유량 감소·상실 | `circulator_trip` | `main_circulator.omega`, `main_circulator.m_dot`, 저유량 검출·출력 감소 시각 |
 
 시간표로 지정한 유량 감소는 `flow_table_linear.yaml`과 `--scenario` 경로를 사용한다. 트립으로 계산한 유량은 `main_circulator.m_dot`에서 확인한다.
 
@@ -173,21 +173,26 @@ conditions:
 ```
 
 이 예는 전체 입력 파일이 아니다. `transient_cases.yaml`의 풀이 설정과 필요한 장치 입력을 함께 사용한다.
-조건 사건은 `{name: scram, trigger: {output: main_circulator.m_dot, below: 125.0}, delay_s: 0.5, action: core.power.scram, required: true}`처럼 적는다.
+조건 사건은 `{name: scram, trigger: {output: main_circulator.m_dot, below: 125.0}, delay_s: 0.5, action: core.power.shutdown, required: true}`처럼 적는다.
 `delay_s`는 지정 시각 또는 조건 검출 시각부터의 지연이다. `required: true` 사건이 종료 시각까지 발생해야 판정을 통과한다.
 보호 임계값은 유한한 수로 쓰며 사건 이름은 한 조건에서 중복할 수 없다.
-스크램을 쓰려면 핵분열·붕괴열 분리 모델을 선택하고 점동특성·제어봉 입력을 제공해야 한다.
+노심은 `reactor.power_mode: specified_total`을 사용한다. 보호 사건의 `core.power.shutdown`은 발동 시각부터 지정 총열출력 표를 적용한다.
+기본 표는 `operation.reactor.shutdown_power_history`다. 조건별로 `overrides.reactor.shutdown_power_history`에서 덮어쓸 수 있다.
+표는 `type: table`과 `t_s`, `values`를 사용한다. 첫 점은 0초·1이고, 이후 값은 감소하거나 유지되며 0 이상이다. 마지막 값은 1보다 작아야 한다.
+사건과 무관한 출력 감소·증가는 `overrides.reactor.power_history`(초기 출력 대비 비율)로 지정한다.
+같은 조건에서 보호에 따른 출력표와 독립 출력 이력을 동시에 사용할 수 없다.
 보호 사건은 매 수용 스텝에서 검사하며, 교차 시각을 보간해 다시 적분한 뒤 사건을 적용한다.
 교차 시각의 정확도는 계산 간격과 허용오차에 영향을 받는다.
 
 장치 사건 예제는 CLI에서 `--transient <파일> --condition <조건>`으로 실행한다.
 메뉴에서는 기존 출력·유량 이력 시나리오를 실행하고, 저장된 장치 사건 결과도 조회할 수 있다.
-PI 제어, 물 유입 조성, SG-R, RCCS-1의 선택 키와 미확보 입력은 [모델 안내](model.md)에 있다.
+PI 제어, SG-R, RCCS-1의 선택 키와 미확보 입력은 [모델 안내](model.md)에 있다.
 미확보 입력은 실행 전에 보고하며, `test_only_transient_inputs.yaml`은 코드 확인용 합성 값이다.
 실제 장치 자료를 대신하는 검증 데이터로 사용하지 않는다.
 
 문헌 추정 입력은 `--assumptions config/assumptions/mhtgr350_literature_estimates.yaml`로 적용한다.
-기준 YAML의 `null`만 채우고 출처 파일·키·값을 결과 `assumptions`에 기록한다.
+기준 YAML의 `null`만 채운다. 결과 `assumptions`는 조립 영역과 선택 모델에 해당하는 추정값의 출처 파일·키·값을 기록한다.
+영역 밖 또는 비활성 모델의 입력 키는 `assumptions_outside_domain`에서 확인한다.
 추정 파일의 `meta.evidence`에서 출처·URL·범위·변환·추가 가정을 확인한다. 합성 시험 파일과 함께 쓰지 않는다.
 이 입력은 `feature_matrix`의 MCSS·UPTPS 네 층 두께까지 공학 추정으로 채운다.
 문헌에서 확보하지 못한 수치는 `meta.evidence.structure_layer_thicknesses`에 추정 이유·열저항·질량·민감도 범위를 기록한다.
@@ -195,9 +200,9 @@ PI 제어, 물 유입 조성, SG-R, RCCS-1의 선택 키와 미확보 입력은 
 
 `acceptance`에 등록되지 않은 계산량 이름이나 유한하지 않은 한계값을 쓰면 오류로 처리한다.
 장치 과도에서는 초기 정상조건의 `acceptance`를 상속하지 않는다. 각 과도 조건에 RPV·컴팩트 온도 등의 평가 한계를 적는다.
-`conservation_acceptance`로 `mass_error_rel_max`, `energy_error_rel_max`, `species_error_rel_max`의 양의 한계를 조정할 수 있다.
-기본 한계는 각각 1e-4, 1e-3, 1e-3이다. 성분 수지는 조성 모델을 사용하거나 조건에서 명시적으로 요구할 때 판정한다.
+`conservation_acceptance`로 `mass_error_rel_max`, `energy_error_rel_max`의 양의 한계를 조정할 수 있다.
+기본 한계는 각각 1e-4와 1e-3이다.
 최대값 판정과 범위 검사는 CSV 출력 간격과 관계없이 수용 계산점과 불연속 시각 양쪽을 사용한다.
 `*_meta.json`의 `judgement`에서 `acceptance`, `conservation`, `required_events`, `range_pass`를 확인한다.
-`events`의 `detected_at`과 `fired_at`은 각각 보호 조건을 검출한 시각과 실제 동작 시각이다.
+`events`의 `detected_at`과 `fired_at`은 각각 보호 조건을 검출한 시각과 지연을 적용한 동작 시각이다.
 `*_outputs.csv`에서 `core.solid.T_fuel_max`는 컴팩트 중심온도 추정값이며 압력용기 최고온도는 `rpv.T_max`다.
