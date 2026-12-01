@@ -31,7 +31,7 @@ from solvers.dassl import IntegrationFailure
 from solvers.initialization import consistent_initialize
 from solvers.jacobian import finite_difference_jacobian
 from solvers.newton import NewtonFailure, NewtonOptions
-from system.builder import build_system, fingerprint_of, load_inputs, steady_parameters
+from system.builder import build_system, fingerprint_of, load_inputs, steady_parameters, validate_project_scope
 from system.scenarios import result_prefix
 from system.simulation import (RunSettings, _code_version, _flatten_outputs, _jsonable, _output_unit, _sha256,
                                compare, flatten_names, jacobian_pattern, settings_from_scenario, solve_steady,
@@ -70,7 +70,7 @@ def transient_settings(inputs) -> TransientSettings:
     sf = inputs.files["scenario"]
     if tr is None:
         raise ModelInputMissing(f"{sf}: missing solution.transient (rtol, atol, dt_initial_s, max_step_s)")
-    tr = {**tr, **(inputs.condition.get("transient_solution") or {})}   # 조건별 덮어쓰기 (예: 물 유입 최대 스텝)
+    tr = {**tr, **(inputs.condition.get("transient_solution") or {})}   # 조건별 덮어쓰기
     t_end = inputs.condition.get("end_time_s", tr.get("t_end_s"))
     if t_end is None:
         raise ModelInputMissing(f"{sf}: conditions.{inputs.condition_name}.end_time_s")
@@ -509,6 +509,7 @@ def run_transient_scenario(scenario, condition=None, *, assumptions=(), config_d
     inputs = load_inputs(scenario, condition, config_dir=config_dir, assumptions=assumptions)
     if condition_override:
         inputs = dataclasses.replace(inputs, condition=_deep_merge(inputs.condition, condition_override))
+    validate_project_scope(inputs)
     run_settings = settings_from_scenario(inputs)
     tset = transient_settings(inputs)
     if settings_override:

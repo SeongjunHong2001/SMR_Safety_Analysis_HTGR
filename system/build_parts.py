@@ -32,7 +32,7 @@ from models.rccs.rccs import RCCS, AirProperties, RCCS0Sink
 from models.thermal_link import ThermalLink
 from models.valve import Valve
 from physics import neutronics as nk
-from system.signals import Constant, make_signal
+from system.signals import Constant, Table, make_signal
 
 
 def _get(mapping, dotted):
@@ -70,14 +70,34 @@ def make_power(ctx, solid, power_override=None):
         ctx.model_assumptions.append("노심 출력분포 균일 [가정] (operation.yaml reactor.power_distribution, 첨두계수 "
                                      f"{dist.get('hot_channel_peaking_factor')})")
     if mode == "specified_total":
+        hist = reactor.get("power_history")
         if power_override is not None:
             Q = power_override
         else:
-            hist = reactor.get("power_history")
             Q = P0 if hist is None else signal(ctx, hist, "reactor.power_fraction").scaled(P0)
-        pw = SpecifiedCorePower(solid, dist, Q, column_counts=counts)
+        shutdown = None
+        has_shutdown = any(event.get("action") == "core.power.shutdown"
+                           for event in cond.get("events") or () if isinstance(event, dict))
+        if has_shutdown:
+            if power_override is not None or hist is not None:
+                raise ValueError(f"{ctx.where}: core.power.shutdown conflicts with another power history")
+            profile = reactor.get("shutdown_power_history", op["reactor"].get("shutdown_power_history"))
+            shutdown = make_signal(profile, f"{ctx.where}.reactor.shutdown_power_history")
+            if (not isinstance(shutdown, Table) or len(shutdown.values) < 2
+                    or shutdown.t_s[0] != 0 or shutdown.values[0] != 1
+                    or min(shutdown.values) < 0 or np.any(np.diff(shutdown.values) > 0)
+                    or shutdown.values[-1] >= 1):
+                raise ValueError(f"{ctx.where}.reactor.shutdown_power_history: give a decreasing fractional "
+                                 "table starting at t=0, fraction=1, with nonnegative values")
+        pw = SpecifiedCorePower(solid, dist, Q, column_counts=counts, shutdown_history=shutdown)
         ctx.active["core_power"] = {"mode": mode, "P0_W": P0,
                                     "history": None if not callable(Q) else getattr(Q, "describe", lambda: "callable")()}
+        if shutdown is not None:
+            ctx.actions["core.power.shutdown"] = pw.start_shutdown
+            history = shutdown.describe()
+            if isinstance(profile, dict) and "source" in profile:
+                history["source"] = profile["source"]
+            ctx.active["core_power"]["shutdown_history"] = history
         return pw
     if mode != "fission_plus_decay":
         raise ValueError(f"{ctx.where}.reactor.power_mode must be specified_total or fission_plus_decay")

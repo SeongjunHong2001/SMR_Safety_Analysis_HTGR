@@ -124,12 +124,13 @@ def run_calibration_cli(args):
     from models._inputs import ModelInputMissing
     from solvers import IntegrationFailure
     from solvers.newton import NewtonFailure
-    from system.builder import load_inputs
+    from system.builder import load_inputs, validate_project_scope
     from system.calibration import CalibrationError, calibrate_pressure_losses, write_calibration
     from system.simulation import SimulationFailure
     try:
         inputs = load_inputs(args.scenario or 'steady_state', args.condition or 'system_loop',
                              config_dir=args.config_dir, assumptions=args.assumptions or ())
+        validate_project_scope(inputs)
         print(f"[K calibration] {inputs.scenario_name}/{inputs.condition_name}")
         cal = calibrate_pressure_losses(inputs)
     except (ModelInputMissing, NotImplementedError, FileNotFoundError, KeyError, ValueError, yaml.YAMLError) as exc:

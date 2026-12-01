@@ -30,7 +30,8 @@ from solvers import DASSL, IntegrationResult
 from solvers.jacobian import finite_difference_jacobian
 from solvers.initialization import consistent_initialize
 from solvers.newton import NewtonOptions, newton_solve
-from system.builder import ROOT, BuiltSystem, build_system, fingerprint_of, load_inputs, steady_parameters
+from system.builder import (ROOT, BuiltSystem, build_system, fingerprint_of, load_inputs, steady_parameters,
+                            validate_project_scope)
 from system.progress import IntegrationProgress, load_progress_options
 from system.scenarios import resolve_scenario_path, result_prefix, scenario_key, scenario_status_reason
 from system.events import EventResult, InputSignal, event_settings
@@ -608,6 +609,7 @@ def run_scenario(scenario="steady_state", condition=None, *, assumptions=(), con
         raise NotImplementedError(f"{scen_path.name}: only the S0 steady-state runner is implemented "
                                   f"(scenario id {head.get('id')!r} needs an event/scenario runner)")
     inputs = load_inputs(scenario, condition, config_dir=config_dir, assumptions=assumptions)
+    validate_project_scope(inputs)
     settings = settings_from_scenario(inputs)
     events = event_settings(inputs, settings)
     if events is not None and not hold:

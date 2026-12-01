@@ -17,6 +17,7 @@ from system.composition import HeliumMixtureProperties
 from system.signals import Constant
 from system import simulation, transient
 from validation.range_checks import range_checks
+from tests.fixtures.water_ingress import water_ingress_inputs
 
 
 def test_protection_stops_before_a_later_model_failure(monkeypatch):
@@ -132,7 +133,7 @@ def test_mixture_stagnant_heat_matches_internal_energy_derivative():
 
 @pytest.fixture
 def reacting_system():
-    inputs = load_inputs("transient_cases", "water_ingress", assumptions=[
+    inputs = water_ingress_inputs([
         "config/assumptions/test_only_transient_inputs.yaml", "config/calibration/s0_pressure_loss_K.yaml"])
     built = build_system(inputs, mode="steady")
     y = built.system.registry.initial_state()

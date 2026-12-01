@@ -41,7 +41,7 @@ meta:
 # ---------------------------------------------------------------------
 reactor:
   initial_thermal_power_W: 350000000     # [원문] 350 MWt (R1 Table I.1, R19). 핵분열+붕괴열, 연료에 국부 침적
-  power_mode: specified_total            # [제안] mode_core_power. S0–S3는 지정 출력 이력, S4부터 점동특성
+  power_mode: specified_total            # [제안] mode_core_power. 최종 프로그램은 지정 총출력 이력 사용
   average_power_density_W_m3: 5930000    # [원문] 5.93 MW/m³ (R1 Table I.2)
   # 출력분포 [가정] 균일 (사용자 결정 2026-11-26). R1 Ex. 2 블록별 출력 파일(참가자 한정)을 대신한다.
   #   노심 부피당 출력이 같다: 축방향은 연료 10층(높이 같음)에 0.1씩, 반경방향은 연료 기둥 66개에 같게.
@@ -57,7 +57,16 @@ reactor:
       bypass: 0.0
     hot_channel_peaking_factor: 1.0      # 균일 분포라 고온채널 = 평균채널
 
-  # 점동특성·반응도 피드백 (mode_core_power = fission_plus_decay, fission_source = point_kinetics) — 2026-11-30 정리
+  # 보호 사건 시각 기준의 총 열출력 / 초기 정격 열출력.
+  # [가정] 0~10 s 선형 감소. 10 s 이후 값은 PSID Table 4.2-15의 정지 후 열출력 비율이다.
+  shutdown_power_history:
+    type: table
+    interpolation: linear
+    t_s: [0.0, 10.0, 100.0, 3600.0, 18000.0, 36000.0, 72000.0, 108000.0, 864000.0, 8640000.0, 100984320.0]
+    values: [1.0, 0.065, 0.038, 0.015, 0.0085, 0.0077, 0.0066, 0.0056, 0.0037, 0.00097, 0.00004]
+    source: "PSID Vol.1 (HTGR-86-024) Table 4.2-15 afterheat. 0~10 s 선형 총출력 감소는 시나리오 가정."
+
+  # 모듈 회귀시험용 점동특성·반응도 피드백 (mode_core_power = fission_plus_decay, fission_source = point_kinetics) — 2026-11-30 정리
   #   노심 상태는 시나리오 reactor.kinetics_core_state로 고른다. 대표온도 정의는 models/core/power.py.
   kinetics:
     delayed_neutron_groups:                # [문헌] Keepin (1965) U-235 열중성자 6군 (초기노심 생성률 100 % U-235, PSID §4.2.5.2.1.2)
@@ -83,7 +92,7 @@ reactor:
       worth_dk_k: 0.09                     # [원문] PSID p.4.2-15: 외측 봉 묶음 트립 12.7 %Δρ(고온), 15장 해석에는 9 %Δρ로 낮춰 사용
       insertion_time_s: null               # [미확보] 중력 낙하(토크 모터 제동) 삽입 시간 수치 없음
       shape: linear
-  # 붕괴열 (mode_core_power = fission_plus_decay, decay_source = groups) — 보고서 [1] D7
+  # 모듈 회귀시험용 붕괴열 (mode_core_power = fission_plus_decay, decay_source = groups) — 보고서 [1] D7
   decay_heat:
     model: psid_table_4_2_15_fit           # physics.neutronics.psid_decay_groups (11군 비음 최소제곱, 표 대비 최대 2.5 %)
     scale: 1.0                             # D7 ±30 % 민감도는 시나리오 reactor.decay_heat_scale로

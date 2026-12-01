@@ -1,6 +1,6 @@
 """대표 과도 사례 일괄 실행 (코드 검증용) — 결과 파일·요약·민감도.
 
-    python scripts/run_transient_cases.py                       # 전체 사례
+    python scripts/run_transient_cases.py                       # 우선 사고 세 사례
     python scripts/run_transient_cases.py power_change break_depressurization
     python scripts/run_transient_cases.py --sensitivity          # power_change dt·격자 민감도 추가
 
@@ -26,8 +26,9 @@ from system.simulation import _jsonable, summary  # noqa: E402
 from system.transient import run_transient_scenario  # noqa: E402
 
 ASSUMPTIONS = ["config/assumptions/test_only_transient_inputs.yaml", "config/calibration/s0_pressure_loss_K.yaml"]
-CASES = ("power_change", "circulator_trip", "natural_circulation", "valve_cycle", "scs_start", "break_depressurization",
-         "water_ingress", "feature_matrix")
+CASES = ("break_depressurization", "natural_circulation", "circulator_trip")
+
+
 def coastdown_check(report):
     """관성 코스트다운 독립 비교: 상사 근사 (ν ≈ α) 해석해 ω(t) = ω0/(1 + (t − t_trip)/τ_c), τ_c = I ω_r²/(τ_r ω0)."""
     b = report.built
@@ -84,7 +85,7 @@ def run(cases, out_dir, *, sensitivity=False, assumptions=ASSUMPTIONS, log=print
         from validation.sensitivity import run_sensitivity
         log("=== sensitivity (power_change)")
         results["sensitivity_power_change"] = run_sensitivity(
-            "transient_cases", "power_change", metrics=["core.power.n", "core.solid.T_fuel_max", "p_sys"],
+            "transient_cases", "power_change", metrics=["core.power.P_total", "core.solid.T_fuel_max", "p_sys"],
             times=[10.5, 30.0, 100.0], assumptions=assumptions, t_end=150.0, log=log)
     (out_dir / "summary.json").write_text(json.dumps(_jsonable(results), ensure_ascii=False, indent=2),
                                           encoding="utf-8")
@@ -109,7 +110,7 @@ def run(cases, out_dir, *, sensitivity=False, assumptions=ASSUMPTIONS, log=print
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("cases", nargs="*", default=list(CASES))
+    ap.add_argument("cases", nargs="*", default=list(CASES), help="미지정 시 DCC, PCC, LOFC")
     ap.add_argument("--sensitivity", action="store_true")
     ap.add_argument("--out", default=str(ROOT / "output" / "transient_cases"))
     ap.add_argument("--assumptions", action="append", help="추정 입력 파일 (미지정 시 test_only)")

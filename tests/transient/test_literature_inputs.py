@@ -13,13 +13,14 @@ from physics.heat_transfer.solid_properties import R1SolidProperties
 from physics.properties import make_helium_properties
 from system.builder import build_system, check_inputs, load_inputs
 from system.composition import HeliumMixtureProperties, LangmuirHinshelwoodReaction
+from tests.fixtures.water_ingress import water_ingress_inputs
 
 ESTIMATES = "config/assumptions/mhtgr350_literature_estimates.yaml"
 INPUTS = [ESTIMATES, "config/calibration/s0_pressure_loss_K.yaml"]
 
 
 @pytest.mark.parametrize("case", ["power_change", "circulator_trip", "natural_circulation", "valve_cycle",
-                                  "scs_start", "break_depressurization", "water_ingress", "feature_matrix"])
+                                  "scs_start", "break_depressurization", "feature_matrix"])
 def test_literature_cases_have_inputs_and_square_assemblies(case):
     inputs = load_inputs("transient_cases", case, assumptions=INPUTS)
     assert check_inputs(inputs) == []
@@ -93,7 +94,7 @@ def test_cold_sg_wall_allows_outlet_target_and_capacity_matches_retained_length(
 
 
 def test_lh_mass_fraction_units_hydrogen_inhibition_and_stoichiometry():
-    inputs = load_inputs("transient_cases", "water_ingress", assumptions=INPUTS)
+    inputs = water_ingress_inputs(INPUTS)
     cfg = inputs.condition["water_ingress"]["reaction"]
     props = HeliumMixtureProperties(make_helium_properties("ideal_gas"))
     power = SimpleNamespace(representative_temperatures=lambda y, c: {"moderator": 1100.})
@@ -116,12 +117,12 @@ def test_lh_mass_fraction_units_hydrogen_inhibition_and_stoichiometry():
 
 
 def test_lh_missing_coefficient_is_reported_before_assembly():
-    inputs = load_inputs("transient_cases", "water_ingress", assumptions=INPUTS)
+    inputs = water_ingress_inputs(INPUTS)
     condition = copy.deepcopy(inputs.condition)
     condition["water_ingress"]["reaction"]["k2_per_Pa_n"] = None
     missing = check_inputs(replace(inputs, condition=condition))
     assert [m.key for m in missing] == ["conditions.water_ingress.water_ingress.reaction.k2_per_Pa_n"]
-    assert missing[0].file == "config/scenarios/transient_cases.yaml"
+    assert missing[0].file == "tests/fixtures/water_ingress.yaml"
 
 
 def test_cavity_boundary_assembles_with_energy_ledger():

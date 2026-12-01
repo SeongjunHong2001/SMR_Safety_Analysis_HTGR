@@ -8,9 +8,8 @@ import os
 import numpy as np
 import pytest
 
-from physics import neutronics as nk
 from system.builder import MissingInputsError, build_system, load_inputs, steady_parameters
-from system.transient import run_transient_scenario
+from system.transient import parse_events, run_transient_scenario
 
 ASSUME = ["config/assumptions/test_only_transient_inputs.yaml", "config/calibration/s0_pressure_loss_K.yaml"]
 SLOW = os.environ.get("HTGR_SLOW") == "1"
@@ -21,7 +20,7 @@ def test_missing_transient_inputs_are_reported_before_build():
     with pytest.raises(MissingInputsError) as exc:
         build_system(inputs, mode="steady")
     keys = {m.key for m in exc.value.items}
-    assert "reactor.kinetics.generation_time_s" in keys
+    assert not any("kinetics" in key for key in keys)
     assert "compressor.rotational_inertia_kg_m2" in keys
     assert any(k.startswith("compressor.performance_curve") for k in keys)
     assert any("mc_inlet_mlsv.valve" in k for k in keys)
@@ -31,6 +30,50 @@ def test_calibration_fingerprint_ignores_transient_only_inputs():
     # 과도 전용 합성 입력을 채워도 S0 K 보정 파일은 유효하다 (지문 판 2: 기준 조건이 쓰는 입력만)
     inputs = load_inputs("steady_state", "system_loop", assumptions=ASSUME)
     assert any(a.key.startswith("operation.reactor.kinetics") for a in inputs.assumptions)
+
+
+@pytest.mark.parametrize(("case", "shutdown_event", "time", "trigger"), [
+    ("break_depressurization", "scram", 2.0, None),
+    ("natural_circulation", "scram", 1.0, None),
+    ("circulator_trip", "scram_low_flow", None, "main_circulator.m_dot"),
+])
+def test_accident_shutdown_uses_prescribed_total_power(case, shutdown_event, time, trigger):
+    inputs = load_inputs("transient_cases", case, assumptions=ASSUME)
+    built = build_system(inputs, mode="steady")
+    power = built.parts["power"]
+    event = next(event for event in parse_events(inputs, built) if event.name == shutdown_event)
+    assert event.required and event.action == "core.power.shutdown"
+    assert event.time_s == time
+    if trigger:
+        assert event.trigger == {"output": trigger, "below": 125.0} and event.delay_s == 0.5
+    else:
+        assert event.trigger is None
+    assert not any(key.startswith("core.power.") for key in built.system.registry.names)
+    assert power.total(0) == power.total(20) == 350e6
+
+    fired_at = 8.25 if trigger else time
+    knots = built.actions[event.action](fired_at)
+    assert knots[:2] == (fired_at + 10, fired_at + 100)
+    assert built.actions[event.action](fired_at + 3) == knots
+    assert power.total(fired_at - 0.1) == power.total(fired_at) == 350e6
+    assert power.total(fired_at + 5) == pytest.approx(350e6 * (1 + 0.065) / 2)
+    assert power.outputs(fired_at + 10, None, None) == {"core.power.P_total": pytest.approx(350e6 * 0.065)}
+    assert power.total(fired_at + 3600) == pytest.approx(350e6 * 0.015)
+    assert np.sum(power.evaluate(fired_at + 3600, None, None)) == pytest.approx(350e6 * 0.015)
+
+
+@pytest.mark.parametrize(("override", "message"), [
+    ({"water_ingress": {}}, "water_ingress"),
+    ({"air_ingress": {}}, "air_ingress"),
+    ({"reactor": {"power_mode": "fission_plus_decay"}}, "specified_total"),
+    ({"reactor": {"external_reactivity": 0.0}}, "external_reactivity"),
+])
+def test_project_runner_rejects_out_of_scope_inputs(override, message, monkeypatch):
+    import system.transient as runner
+
+    monkeypatch.setattr(runner, "build_system", lambda *args, **kwargs: pytest.fail("unexpected assembly"))
+    with pytest.raises(ValueError, match=message):
+        runner.run_transient_scenario("transient_cases", "circulator_trip", condition_override=override, write=False)
 
 
 def test_fluid_inertia_loop_count():
@@ -52,26 +95,20 @@ def power_change():
                                   settings_override={"t_end_s": 40.0}, log=lambda *a: None)
 
 
-def test_power_change_prompt_jump_feedback_and_conservation(power_change):
+def test_prescribed_power_change_and_conservation(power_change):
     rep = power_change
-    reg = rep.built.system.registry
-    assert rep.verification.residual_norm < 1e-6                     # 정상해가 과도 residual 만족 (임계 초기화)
-    assert "core.power.reference" in rep.verification.calibrated
+    assert rep.verification.residual_norm < 1e-6
+    assert "core.power.reference" not in rep.verification.calibrated
     t = rep.result.t
-    n = np.array([float(reg.get(y, "core.power.n")) for y in rep.result.y])
-    assert np.allclose(n[t < 10.0], 1.0, atol=1e-6)                 # 계단 전 정상 유지
-    kin = rep.built.parts["power"].kinetics
-    jump = nk.prompt_jump_ratio(2.0e-4, kin)
-    n_after = float(np.interp(10.3, t, n))
-    assert n_after == pytest.approx(jump, rel=0.02)                   # 즉발 도약 해석해 (피드백 작음)
-    assert n.max() < 1.1 and n[-1] < n.max()                          # 온도 피드백으로 상승이 꺾임
+    output = [rep.built.parts["power"].total(t_i) for t_i in t]
+    np.testing.assert_allclose(output, 350e6 * np.interp(t, [10.0, 15.0], [1.0, 0.8]))
     bal = rep.result.balance
     assert bal["mass_error_rel_max"] < 1e-6 and bal["energy_error_rel_end"] < 1e-3
     assert rep.judgement["pass"]
     vs = rep.verification_status()
     assert vs["code_complete"] and not vs["data_validated"]           # test_only 입력 사용 → 자료 검증 아님
     md = rep.metadata()
-    assert md["active_models"]["core_power"]["fission"] == "point_kinetics"
+    assert md["active_models"]["core_power"]["mode"] == "specified_total"
     assert "SG 헬륨 관군 cross flow 상관식 (이번 구현 제외)" not in md["exclusions"]   # SG-0 사례
 
 

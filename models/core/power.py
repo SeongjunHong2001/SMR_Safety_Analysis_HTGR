@@ -122,9 +122,10 @@ class PowerShape:
 # 지정 총출력
 # =====================================================================
 class SpecifiedCorePower:
-    """지정 총출력을 고체 격자 컴팩트 노드에 배분하는 상태 없는 provider (mode specified_total)."""
+    """지정 총열출력을 고체 격자의 컴팩트에 배분한다. DAE 상태는 등록하지 않는다."""
 
-    def __init__(self, solid, distribution, total_power, *, mode="specified_total", column_counts=None):
+    def __init__(self, solid, distribution, total_power, *, mode="specified_total", column_counts=None,
+                 shutdown_history=None):
         if mode not in MODES:
             raise ValueError(f"mode_core_power must be one of {MODES}")
         if mode != "specified_total":
@@ -132,12 +133,26 @@ class SpecifiedCorePower:
                                     "(kinetics/decay inputs, D7); SpecifiedCorePower is specified_total only")
         self.mode = mode
         self.solid = solid
+        if shutdown_history is not None and callable(total_power):
+            raise ValueError("shutdown power history needs a constant initial power")
         self.total_power = total_power
+        self.shutdown_history = shutdown_history
+        self.shutdown_at = None
         self.power_shape = PowerShape(solid, distribution, column_counts=column_counts)
         self.shape = self.power_shape.weights
 
+    def start_shutdown(self, t):
+        if self.shutdown_history is None:
+            raise ValueError("core.power.shutdown needs a shutdown power history")
+        if self.shutdown_at is None:
+            self.shutdown_at = float(t)
+        return tuple(self.shutdown_at + knot for knot in self.shutdown_history.breakpoints if knot > 0)
+
     def total(self, t, y=None, context=None):
-        value = float(self.total_power(t) if callable(self.total_power) else self.total_power)
+        if self.shutdown_at is not None and t >= self.shutdown_at:
+            value = float(self.total_power) * self.shutdown_history(t - self.shutdown_at)
+        else:
+            value = float(self.total_power(t) if callable(self.total_power) else self.total_power)
         if not np.isfinite(value) or value < 0:
             raise ValueError("total core power must be finite and nonnegative")
         return value

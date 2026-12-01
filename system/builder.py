@@ -290,6 +290,7 @@ def _fingerprint_scope(geometry, operation, condition):
         if circ.get("heat_model", "cubic_similarity") != "shaft_power":
             comp_o.pop("rated_efficiency", None)
     reactor = condition.get("reactor") or {}
+    (op.get("reactor") or {}).pop("shutdown_power_history", None)
     if reactor.get("power_mode", "specified_total") != "fission_plus_decay":
         for k in ("kinetics", "decay_heat"):
             (op.get("reactor") or {}).pop(k, None)
@@ -623,6 +624,26 @@ def _flow_order(units, conns):
 # =====================================================================
 # 필수 입력 검사
 # =====================================================================
+def validate_project_scope(inputs: ScenarioInputs) -> None:
+    """Check the scope of the public runners before assembly."""
+    condition, scenario = inputs.condition, inputs.scenario
+    for key in ("water_ingress", "air_ingress"):
+        if condition.get(key) is not None or scenario.get(key) is not None:
+            raise ValueError(f"{inputs.condition_name}: {key} is outside the supported accident scope")
+    reactor = condition.get("reactor") or {}
+    if reactor.get("power_mode", "specified_total") != "specified_total":
+        raise ValueError(f"{inputs.condition_name}: the project runner requires reactor.power_mode: specified_total")
+    unsupported = set(reactor) & {
+        "external_reactivity", "fission_source", "fission_fraction", "decay_source", "decay_fraction",
+        "decay_heat_scale", "operating_history", "kinetics_core_state", "feedback_excluded",
+    }
+    if unsupported:
+        raise ValueError(f"{inputs.condition_name}: use a specified total power history instead of {sorted(unsupported)}")
+    if any(event.get("action") == "core.power.scram"
+           for event in condition.get("events") or () if isinstance(event, dict)):
+        raise ValueError(f"{inputs.condition_name}: use core.power.shutdown for a specified-power shutdown")
+
+
 def check_inputs(inputs: ScenarioInputs) -> list:
     """조건 실행에 필요한 입력 중 null/누락인 것을 모두 모은다 (생성 전에 한 번에 보고)."""
     geo, op, cond = inputs.geometry, inputs.operation, inputs.condition
@@ -709,6 +730,12 @@ def check_inputs(inputs: ScenarioInputs) -> list:
             if ev.get("action") == "core.power.scram":
                 need(op, "reactor.kinetics.scram.insertion_time_s", of, note="제어봉 삽입 시간")
                 need(op, "reactor.kinetics.scram.worth_dk_k", of)
+    elif any(event.get("action") == "core.power.shutdown"
+             for event in cond.get("events") or () if isinstance(event, dict)):
+        if "shutdown_power_history" in reactor:
+            need(cond, "reactor.shutdown_power_history", sf, f"{cpath}.")
+        else:
+            need(op, "reactor.shutdown_power_history", of)
     level = _get(cond, "rccs.model_level")
     if level == "RCCS-0":
         need(cond, "rccs.boundary_temperature_K", sf, f"{cpath}.")
