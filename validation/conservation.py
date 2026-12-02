@@ -149,7 +149,8 @@ def _trapezoid(values, t, left_limits=None):
     return np.concatenate([[0.0], np.cumsum(0.5 * (end_values + values[:-1]) * np.diff(t))])
 
 
-def transient_balance(built, t, ys, *, energy_scale_W=None, left_limits=None) -> dict:
+def transient_balance(built, t, ys, *, energy_scale_W=None, left_limits=None, progress=None,
+                      summary_rates=None) -> dict:
     """적분 이력의 전역 질량·에너지 수지 (사다리꼴 적분).
 
     질량   M(t) − M(0) − ∫ Σ ṁ_src dt,  에너지 [U_he + U_solid](t) − (0) − ∫ Σ Q_src dt
@@ -157,22 +158,37 @@ def transient_balance(built, t, ys, *, energy_scale_W=None, left_limits=None) ->
     left_limits {t: y(t⁻)}를 주면 앞 구간의 끝 유속은 좌극한으로 계산한다.
     """
     t = np.asarray(t, dtype=float)
-    M = np.array([helium_mass(built, ti, yi) for ti, yi in zip(t, ys)])
-    m_src = np.array([boundary_mass_flux(built, ti, yi) for ti, yi in zip(t, ys)])
-    E = np.array([helium_energy(built, ti, yi) + solid_energy(built, ti, yi) for ti, yi in zip(t, ys)])
-    rates = [boundary_rates(built, ti, yi) for ti, yi in zip(t, ys)]
-    net = np.array([r["net_W"] for r in rates])
+    M, m_src, E, net = np.empty((4, len(t)))
+    boundary_scale = 0.0
+    has_terms = False
+    for i, (ti, yi) in enumerate(zip(t, ys)):
+        M[i] = helium_mass(built, ti, yi)
+        m_src[i] = boundary_mass_flux(built, ti, yi)
+        E[i] = helium_energy(built, ti, yi) + solid_energy(built, ti, yi)
+        rates = boundary_rates(built, ti, yi)
+        net[i] = rates["net_W"]
+        terms = rates.get("terms_W")
+        if terms is None:
+            terms = {k: v for k, v in rates.items() if k != "net_W"}
+        for value in terms.values():
+            magnitude = abs(float(value))
+            boundary_scale = max(boundary_scale, magnitude) if has_terms else magnitude
+            has_terms = True
+        if summary_rates is not None:
+            for key, values in summary_rates.items():
+                values[i] = rates[key]
+        if progress is not None:
+            progress(i + 1)
     left_net, left_mass = {}, {}
     for ti, yi in (left_limits or {}).items():
         before = np.nextafter(float(ti), -np.inf)
         left_net[ti] = boundary_rates(built, before, yi)["net_W"]
         left_mass[ti] = boundary_mass_flux(built, before, yi)
-    mass_err = M - M[0] - _trapezoid(m_src, t, left_mass)
-    energy_err = E - E[0] - _trapezoid(net, t, left_net)
+    mass_integral = _trapezoid(m_src, t, left_mass)
+    energy_integral = _trapezoid(net, t, left_net)
+    mass_err = M - M[0] - mass_integral
+    energy_err = E - E[0] - energy_integral
     span = max(float(t[-1] - t[0]), 1e-30)
-    boundary_scale = max((abs(float(v)) for r in rates
-                          for v in r.get("terms_W", {k: v for k, v in r.items() if k != "net_W"}).values()),
-                         default=1.0)
     scale = float(energy_scale_W) if energy_scale_W else max(1.0, boundary_scale)
     e_ref = scale * span
     return {"M_he_kg": M, "U_total_J": E,
@@ -180,28 +196,31 @@ def transient_balance(built, t, ys, *, energy_scale_W=None, left_limits=None) ->
             "energy_error_rel_max": float(np.max(np.abs(energy_err)) / e_ref),
             "energy_error_rel_end": float(abs(energy_err[-1]) / e_ref),
             "mass_error_kg": mass_err, "energy_error_J": energy_err,
-            "mass_source_integral_kg": float(_trapezoid(m_src, t, left_mass)[-1]),
+            "mass_source_integral_kg": float(mass_integral[-1]),
             "energy_reference_J": e_ref,
-            **species_balance(built, t, ys, left_limits=left_limits),
-            "energy_source_integral_J": float(_trapezoid(net, t, left_net)[-1])}
+            **species_balance(built, t, ys, left_limits=left_limits, inventory_mass=M),
+            "energy_source_integral_J": float(energy_integral[-1])}
 
 
-def species_balance(built, t, ys, *, left_limits=None) -> dict:
+def species_balance(built, t, ys, *, left_limits=None, inventory_mass=None) -> dict:
     """물 유입 성분 수지: Σ w_k M (t) − ∫ S_k dt − ∫ (방출 성분) (전역 조성)."""
     comp = getattr(built, "parts", {}).get("composition")   # built=None: 단위 시험의 대체 수지 함수
     if comp is None:
         return {}
     ctx = built.system.context
     from system.composition import TRACKED
-    def at(ti, yi):
+    def at(ti, yi, mass=None):
         built.system.bind(ti, yi)
-        M = helium_mass(built, ti, yi)
+        M = helium_mass(built, ti, yi) if mass is None else mass
         w = np.array([float(ctx.get(yi, k)) for k in comp.props.keys])
         out = sum(float(f(ti, yi)) for name, f in built.balance.mass_sources.items()
                   if name.startswith(("break", "relief")))
         return w * M, comp.source_vector(ti, yi, ctx) + w * out
 
-    M_k, rates = (np.asarray(values) for values in zip(*(at(ti, yi) for ti, yi in zip(t, ys))))
+    M_k = np.empty((len(t), len(comp.props.keys)))
+    rates = np.empty_like(M_k)
+    for i, (ti, yi) in enumerate(zip(t, ys)):
+        M_k[i], rates[i] = at(ti, yi, None if inventory_mass is None else inventory_mass[i])
     left_rates = {ti: at(np.nextafter(float(ti), -np.inf), yi)[1]
                   for ti, yi in (left_limits or {}).items()}
     integrated = np.array([_trapezoid(rate, t, {ti: value[j] for ti, value in left_rates.items()})

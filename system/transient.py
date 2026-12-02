@@ -10,15 +10,14 @@
        교차를 찾아 직전 수용점부터 선형 보간한 교차 시각까지 다시 적분한 뒤 사건을 적용한다.
        동작(action)은 builder.actions 이름 (예: main_circulator.trip, core.power.scram, slsv.open).
     6. 보존 진단 (validation.conservation.transient_balance), 범위 검사 (validation.range_checks), 판정.
-출력 (write_outputs)
-    <scenario>_<condition>_states.csv, _outputs.csv, _meta.json — meta에 활성 모델·단순화·제외·입력 출처(파일 해시, [가정],
-    보정)·사건·구간 통계·보존 오차·범위 검사·검증 상태(code_complete와 data_validated 분리)를 적는다.
+출력
+    적분 직후 원시 상태와 입력·이벤트를 기록한다. 검사가 끝나면 파생값과 최종 판정을 공개한다.
 """
 from __future__ import annotations
 
-import json
 import math
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,9 +31,10 @@ from solvers.initialization import consistent_initialize
 from solvers.jacobian import finite_difference_jacobian
 from solvers.newton import NewtonFailure, NewtonOptions
 from system.builder import build_system, fingerprint_of, load_inputs, steady_parameters, validate_project_scope
-from system.progress import IntegrationProgress
+from system.progress import IntegrationProgress, result_phase
+from system.result_storage import result_directory, write_json, write_table
 from system.scenarios import result_prefix
-from system.simulation import (RunSettings, _code_version, _flatten_outputs, _jsonable, _output_unit, _sha256,
+from system.simulation import (SUMMARY_OUTPUTS, RunSettings, _code_version, _flatten_outputs, _jsonable, _output_unit, _sha256,
                                compare, flatten_names, jacobian_pattern, settings_from_scenario, solve_steady,
                                summary, transfer_state, verify_steady)
 from validation import conservation
@@ -54,7 +54,7 @@ class TransientSettings:
     max_step_s: float
     max_order: int = 5
     max_steps: int = 200_000
-    output_every: int = 1                    # 수용 스텝 n개마다 출력 (CSV)
+    output_every: int = 1                    # 수용 스텝 n개마다 기본 CSV 내보내기
     energy_scale_W: float | None = None
     newton_rtol: float = 1.0e-8              # 적분 보정 Newton (척도 residual). 일치 초기화 허용 = rtol + atol
     newton_atol: float = 1.0e-8
@@ -198,11 +198,17 @@ class TransientResult:
     restarts: int
     left_limits: dict = field(default_factory=dict)
 
-    def evaluation_history(self):
-        for t, y in zip(self.t, self.y):
+    def evaluation_points(self):
+        left_index = len(self.t)
+        for index, (t, y) in enumerate(zip(self.t, self.y)):
             left = self.left_limits.get(t)
             if left is not None:
-                yield np.nextafter(t, -np.inf), left
+                yield left_index, np.nextafter(t, -np.inf), left
+                left_index += 1
+            yield index, t, y
+
+    def evaluation_history(self):
+        for _, t, y in self.evaluation_points():
             yield t, y
 
 
@@ -234,6 +240,22 @@ def restart_initialize(system, t, y, mask, scales, pattern, newton, *, passes=4,
 
 def integrate(built, y_start, settings: TransientSettings, events, *, log=print, pattern=None, ydot_start=None,
               progress=None) -> TransientResult:
+    result = _integrate_history(built, y_start, settings, events, log=log, pattern=pattern,
+                                ydot_start=ydot_start, progress=progress)
+    _check_balance(built, result, settings)
+    return result
+
+
+def _check_balance(built, result, settings, *, progress=None, summary_rates=None):
+    started = time.perf_counter()
+    result.balance = conservation.transient_balance(built, result.t, result.y, energy_scale_W=settings.energy_scale_W,
+                                                    left_limits=result.left_limits, progress=progress,
+                                                    summary_rates=summary_rates)
+    result.wall_s += time.perf_counter() - started
+
+
+def _integrate_history(built, y_start, settings, events, *, log, pattern=None, ydot_start=None,
+                       progress=None) -> TransientResult:
     """Integrate up to accepted-step trigger crossings, then restart at the event."""
     system, reg = built.system, built.system.registry
     mask, scales = reg.differential_mask(), system.residual_scales()
@@ -342,11 +364,12 @@ def integrate(built, y_start, settings: TransientSettings, events, *, log=print,
         T.extend(map(float, res.t[1:n_keep]))
         Y.extend(row.copy() for row in res.y[1:n_keep])
         t, y = float(res.t[n_keep - 1]), res.y[n_keep - 1].copy()
-        yp = res.ydot[n_keep - 1]
+        yp = res.ydot[n_keep - 1].copy()
         segments.append(SegmentRecord(float(res.t[0]), t, n_keep - 1, int(res.rejected_steps),
                                       int(np.sum(res.newton_iterations)),
                                       int(max(res.orders)) if len(res.orders) else 0,
                                       float(np.max(np.abs(res.ydot[0][mask] / s[mask]))) if mask.any() else 0.0))
+        del res
         if candidates:
             t_cross = min(tc for tc, _ in candidates)
             for tc, ev in candidates:
@@ -365,12 +388,11 @@ def integrate(built, y_start, settings: TransientSettings, events, *, log=print,
                 segments.append(SegmentRecord(t, t_cross, len(short.orders), int(short.rejected_steps),
                                               int(np.sum(short.newton_iterations)),
                                               int(max(short.orders)) if len(short.orders) else 0, 0.0))
-                t, y, yp = t_cross, short.y[-1].copy(), short.ydot[-1]
+                t, y, yp = t_cross, short.y[-1].copy(), short.ydot[-1].copy()
+                del short
         log(f"  segment → t = {t:.6g} s")
     T_arr, Y_arr = np.asarray(T), np.vstack(Y)
-    balance = conservation.transient_balance(built, T_arr, Y_arr, energy_scale_W=settings.energy_scale_W,
-                                             left_limits=left_limits)
-    return TransientResult(T_arr, Y_arr, segments, events, balance, time.perf_counter() - started, restarts,
+    return TransientResult(T_arr, Y_arr, segments, events, {}, time.perf_counter() - started, restarts,
                            left_limits)
 
 
@@ -391,6 +413,8 @@ class TransientReport:
     ranges: dict = field(default_factory=dict)
     judgement: dict = field(default_factory=dict)
     paths: dict = field(default_factory=dict)
+    timings: dict = field(default_factory=dict)
+    provenance: dict | None = None
 
     @property
     def built(self):
@@ -415,10 +439,9 @@ class TransientReport:
     def metadata(self) -> dict:
         b = self.built
         r = self.result
+        provenance = self.provenance if self.provenance is not None else _provenance(b.inputs)
         return {"kind": "HTGR primary system transient run", "started_utc": self.started_utc,
-                "code_version": _code_version(),
-                "input_sha256": {k: _sha256(v) for k, v in b.inputs.files.items()},
-                "input_fingerprint": fingerprint_of(b.inputs),
+                **provenance,
                 **b.describe(),
                 "calibrated_steady_parameters": self.verification.calibrated,
                 "solver": {"steady": {"newton_iterations": self.steady.newton_iterations,
@@ -428,14 +451,26 @@ class TransientReport:
                                             "worst_residual_id": self.verification.worst_residual_id},
                            "transient": {**vars(self.settings), "restarts": r.restarts, "wall_s": r.wall_s,
                                          "segments": [vars(sg) for sg in r.segments]}},
-                "events": [dict(name=e.name, action=e.action, time_s=e.time_s, trigger=e.trigger,
-                                detected_at=e.detected_at, fired_at=e.fired_at, required=e.required) for e in r.events],
+                "events": _event_metadata(r.events),
+                "timings_s": dict(self.timings),
                 "conservation": {k: v for k, v in r.balance.items() if not isinstance(v, np.ndarray)},
                 "summary_initial": self.summary_initial, "summary_final": self.summary_final,
                 "range_checks": self.ranges, "judgement": self.judgement,
                 "verification_status": self.verification_status(),
                 "note": "참고값 비교는 판정이 아님. 판정 = acceptance + 범위 검사 + 보존 오차. "
                         "[가정] 입력이 있으면 data_validated = false"}
+
+
+def _provenance(inputs):
+    return {"code_version": _code_version(),
+            "input_sha256": {key: _sha256(path) for key, path in inputs.files.items()},
+            "input_fingerprint": fingerprint_of(inputs)}
+
+
+def _event_metadata(events):
+    return [dict(name=e.name, action=e.action, time_s=e.time_s, trigger=e.trigger,
+                 detected_at=e.detected_at, fired_at=e.fired_at, required=e.required, delay_s=e.delay_s)
+            for e in events]
 
 
 def _acceptance_limits(condition, available):
@@ -463,16 +498,21 @@ def _conservation_limits(condition, mass_tol=1e-4, energy_tol=1e-3):
     return limits
 
 
-def judge(report: TransientReport, *, mass_tol=1e-4, energy_tol=1e-3) -> dict:
+def judge(report: TransientReport, *, mass_tol=1e-4, energy_tol=1e-3, evaluate=None, progress=None) -> dict:
     built, res = report.built, report.result
-    first = summary(built, res.t[0], res.y[0])
+    if evaluate is None:
+        def evaluate(index, t, y):
+            return summary(built, t, y)
+    first = evaluate(0, res.t[0], res.y[0])
     numeric = {key for key, value in first.items() if isinstance(value, (float, np.floating))}
     limits = _acceptance_limits(built.inputs.condition, numeric)
     maxima = {key: -math.inf for key in limits}
-    for ti, yi in res.evaluation_history():
-        values = summary(built, ti, yi)
+    for count, (index, ti, yi) in enumerate(res.evaluation_points(), 1):
+        values = first if index == 0 else evaluate(index, ti, yi)
         for key in limits:
             maxima[key] = float(np.maximum(maxima[key], float(values[key])))
+        if progress is not None:
+            progress(count)
     accept = {key: {"limit": float(limit), "computed_max": maxima[key],
                     "pass": bool(np.isfinite(maxima[key]) and maxima[key] <= float(limit))}
               for key, limit in limits.items()}
@@ -494,36 +534,98 @@ def judge(report: TransientReport, *, mass_tol=1e-4, energy_tol=1e-3) -> dict:
             "pass": all(row["pass"] for row in accept.values()) and conserved and protected and ranges}
 
 
-def write_transient_outputs(report: TransientReport, out_dir: Path) -> dict:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    import csv
-    built = report.built
-    reg, system = built.system.registry, built.system
+def _write_raw(report, paths, left_times):
     res = report.result
-    every = max(1, report.settings.output_every)
-    idx = sorted(set(range(0, len(res.t), every)) | {len(res.t) - 1})
-    base = result_prefix(built.inputs.scenario_name, built.inputs.condition_name)
-    cols, units = flatten_names(reg)
-    paths = {"states": out_dir / f"{base}_states.csv", "outputs": out_dir / f"{base}_outputs.csv",
-             "meta": out_dir / f"{base}_meta.json"}
-    with paths["states"].open("w", encoding="utf-8", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["time_s", *cols])
-        for i in idx:
-            w.writerow([repr(float(res.t[i])), *(repr(float(v)) for v in res.y[i])])
-    rows = [_flatten_outputs(system.outputs(res.t[i], res.y[i])) for i in idx]
-    out_cols = list(rows[0])
-    with paths["outputs"].open("w", encoding="utf-8", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["time_s", *out_cols])
-        for i, row in zip(idx, rows):
-            w.writerow([repr(float(res.t[i])), *(repr(row.get(c, float("nan"))) for c in out_cols)])
+    cols, units = flatten_names(report.built.system.registry)
+    rows = len(res.t)
+    with write_table(paths["states"], (rows + len(left_times), 1 + len(cols))) as table:
+        table[:rows, 0] = res.t
+        table[:rows, 1:] = res.y
+        for row, boundary in enumerate(left_times, rows):
+            table[row, 0] = boundary
+            table[row, 1:] = res.left_limits[boundary]
     meta = report.metadata()
-    meta["files"] = {k: p.name for k, p in paths.items()}
-    meta["units"] = {"time_s": "s", **dict(zip(cols, units))}
-    meta["output_units_inferred"] = {c: _output_unit(c) for c in out_cols}
-    paths["meta"].write_text(json.dumps(_jsonable(meta), ensure_ascii=False, indent=2), encoding="utf-8")
-    return paths
+    meta.update(artifact_status="raw", result_format_version=1, judgement=None,
+                files={key: paths[key].name for key in ("states", "raw")},
+                units={"time_s": "s", **dict(zip(cols, units))},
+                datasets={"states": {"columns": cols, "rows": rows, "left_rows": len(left_times)}})
+    write_json(paths["raw"], _jsonable(meta))
+    return meta
+
+
+def _judge_and_store_outputs(report, output_path, left_times, balance_rates, progress):
+    built, res = report.built, report.result
+    outputs = built.system.outputs
+    first = outputs(res.t[0], res.y[0])
+    columns = list(_flatten_outputs(first))
+    fields = [(key, np.asarray(value).size) for key, value in first.items()]
+    if sum(size for _, size in fields) != len(columns):
+        raise ValueError("duplicate flattened result names")
+    regular_rows = len(res.t)
+    total = regular_rows + len(left_times)
+    acceptance = (built.inputs.condition.get("acceptance") or {}).keys()
+    use_direct_outputs = acceptance <= SUMMARY_OUTPUTS.keys()
+    destination = write_table(output_path, (total, len(columns) + 1)) if output_path else nullcontext()
+    with destination as table:
+        def evaluate(index, t, y):
+            derived = first if index == 0 else outputs(t, y)
+            regular = index < regular_rows
+            if table is not None:
+                table[index, 0] = t if regular else left_times[index - regular_rows]
+                offset = 1
+                for key, size in fields:
+                    values = np.asarray(derived[key], dtype=float).reshape(-1)
+                    if values.size != size:
+                        raise ValueError(f"output shape changed for {key} at t={t:g} s")
+                    table[index, offset:offset + size] = values
+                    offset += size
+            if index != 0 and use_direct_outputs:
+                return {key: float(derived[SUMMARY_OUTPUTS[key]]) for key in acceptance}
+            terms = {key: values[index] for key, values in balance_rates.items()} if regular else None
+            mass = res.balance["M_he_kg"][index] if regular else None
+            return summary(built, t, y, outputs=derived, inventory_mass=mass, boundary_terms=terms)
+
+        report.judgement = judge(report, evaluate=evaluate, progress=progress)
+    return columns
+
+
+def _finish_report(report, directory, prefix, log):
+    res = report.result
+    left_times = sorted(res.left_limits)
+    total = len(res.t) + len(left_times)
+    paths = {}
+    if directory is not None:
+        paths = {key: directory / f"{prefix}_{suffix}" for key, suffix in
+                 (("states", "states.npy"), ("outputs", "outputs.npy"), ("raw", "raw.json"), ("meta", "meta.json"))}
+        with result_phase(log, report.timings, "raw", total=total):
+            raw_meta = _write_raw(report, paths, left_times)
+        log(f"  raw history available: {paths['raw']}")
+    rates = {key: np.empty(len(res.t)) for key in ("rccs_removed_W", "sg_removed_W", "circulator_heat_W")}
+    with result_phase(log, report.timings, "conservation", total=len(res.t)) as progress:
+        _check_balance(report.built, res, report.settings, progress=progress, summary_rates=rates)
+    report.summary_initial = summary(report.built, 0.0, report.verification.y)
+    report.summary_final = summary(report.built, float(res.t[-1]), res.y[-1])
+    with result_phase(log, report.timings, "ranges", total=total) as progress:
+        report.ranges = range_checks(report.built, res.t, res.y, evaluation_history=res.evaluation_history(),
+                                     progress=progress)
+    with result_phase(log, report.timings, "judgement-and-outputs" if paths else "judgement",
+                      total=total) as progress:
+        columns = _judge_and_store_outputs(report, paths.get("outputs"), left_times, rates, progress)
+
+    log(f"  done: t = {res.t[-1]:g} s, {sum(s.accepted_steps for s in res.segments)} steps, "
+        f"{res.restarts} restarts, mass err {res.balance['mass_error_rel_max']:.1e}, energy err (end) "
+        f"{res.balance['energy_error_rel_end']:.1e}, judgement {'PASS' if report.judgement['pass'] else 'FAIL'}")
+    if paths:
+        with result_phase(log, report.timings, "publish"):
+            meta = report.metadata()
+            datasets = {**raw_meta["datasets"],
+                        "outputs": {"columns": columns, "rows": len(res.t), "left_rows": len(left_times)}}
+            meta.update(artifact_status="complete", result_format_version=1, datasets=datasets,
+                        files={key: path.name for key, path in paths.items()}, units=raw_meta["units"],
+                        output_units_inferred={column: _output_unit(column) for column in columns})
+            write_json(paths["meta"], _jsonable(meta))
+        report.paths = paths
+        log(f"  wrote: {', '.join(str(path) for path in paths.values())}")
 
 
 def run_transient_scenario(scenario, condition=None, *, assumptions=(), config_dir=None, output_dir=None, write=True,
@@ -536,6 +638,7 @@ def run_transient_scenario(scenario, condition=None, *, assumptions=(), config_d
     inputs = load_inputs(scenario, condition, config_dir=config_dir, assumptions=assumptions)
     if condition_override:
         inputs = dataclasses.replace(inputs, condition=_deep_merge(inputs.condition, condition_override))
+    provenance = _provenance(inputs) if write else None
     validate_project_scope(inputs)
     run_settings = settings_from_scenario(inputs)
     tset = transient_settings(inputs)
@@ -557,18 +660,18 @@ def run_transient_scenario(scenario, condition=None, *, assumptions=(), config_d
         log(f'  [progress] every {progress_options.every_steps} accepted steps; settings: {progress_options.settings_file}')
         residual_ids = ver.built.system.residual_ids(0.0, ver.y, ver.initial_ydot)
         progress = IntegrationProgress(log, progress_options, label='transient', residual_ids=residual_ids)
-    result = integrate(ver.built, ver.y, tset, events, log=log, ydot_start=ver.initial_ydot, progress=progress)
-    report = TransientReport(inputs, steady, ver, result, tset, run_settings, started_utc=started)
-    report.summary_initial = summary(ver.built, 0.0, ver.y)
-    report.summary_final = summary(ver.built, float(result.t[-1]), result.y[-1])
-    check_t, check_y = zip(*result.evaluation_history())
-    report.ranges = range_checks(ver.built, check_t, check_y)
-    report.judgement = judge(report)
-    log(f"  done: t = {result.t[-1]:g} s, {sum(s.accepted_steps for s in result.segments)} steps, "
-        f"{result.restarts} restarts, mass err {result.balance['mass_error_rel_max']:.1e}, energy err (end) "
-        f"{result.balance['energy_error_rel_end']:.1e}, judgement {'PASS' if report.judgement['pass'] else 'FAIL'}")
+    timings = {}
+    with result_phase(log, timings, "integration"):
+        result = _integrate_history(ver.built, ver.y, tset, events, log=log, ydot_start=ver.initial_ydot,
+                                    progress=progress)
+    report = TransientReport(inputs, steady, ver, result, tset, run_settings, started_utc=started,
+                             timings=timings, provenance=provenance)
+    prefix = result_prefix(inputs.scenario_name, inputs.condition_name)
     if write:
         from system.builder import ROOT
-        report.paths = write_transient_outputs(report, Path(output_dir) if output_dir else ROOT / "output" / "results")
-        log(f"  wrote: {', '.join(str(p) for p in report.paths.values())}")
+        directory = Path(output_dir) if output_dir else ROOT / "output" / "results"
+        with result_directory(directory, prefix) as destination:
+            _finish_report(report, destination, prefix, log)
+    else:
+        _finish_report(report, None, prefix, log)
     return report

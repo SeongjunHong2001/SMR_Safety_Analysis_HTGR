@@ -12,9 +12,11 @@ from uuid import uuid4
 
 from hamster.result_labels import variable_label
 from hamster.results import (
-    describe, matching_variables, parse_time_seconds, plot_dataset, read_dataset, statistics, time_window, unit_of,
+    describe, export_csv, matching_variables, parse_time_seconds, plot_dataset, read_dataset, statistics, time_window,
+    unit_of,
 )
 from solvers import IntegrationFailure
+from system.result_storage import write_json
 from system.scenarios import discover_scenarios, result_prefix, scenario_directory, terminal_file_list
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -95,6 +97,8 @@ def explore(path):
     describe(ds, brief=True)
     while True:
         print('\n[1] 계산 요약  [2] 항목 값 확인  [3] 그래프 그리기  [4] 결과 폴더 열기  [0] 돌아가기')
+        if ds.path.suffix == '.npy':
+            print('[5] CSV 내보내기')
         choice = ask('결과 메뉴 > ')
         try:
             if choice == '0':
@@ -137,6 +141,11 @@ def explore(path):
                     open_path(dest)
             elif choice == '4':
                 open_path(ds.path.parent)
+            elif choice == '5' and ds.path.suffix == '.npy':
+                interval = ask('수용 스텝 간격 (Enter = 설정값, 1 = 전체 시점) > ')
+                filename = f'{ds.path.stem}_{datetime.now():%Y%m%d_%H%M%S}_{uuid4().hex[:6]}.csv'
+                destination = export_csv(ds, ds.path.parent / filename, every=int(interval) if interval else None)
+                print(f'CSV 저장 위치 {destination}')
             else:
                 print('메뉴 번호를 입력하세요.')
         except (ValueError, KeyError, OSError) as exc:
@@ -144,21 +153,29 @@ def explore(path):
 
 
 def browse_results():
-    paths = sorted(RESULTS.rglob('*.csv'), key=lambda p: p.stat().st_mtime, reverse=True)
-    if not paths:
+    entries = [(p, '주요 계산 결과' if p.name.endswith('_outputs.csv') else
+                '전체 계산 상태' if p.name.endswith('_states.csv') else '계산 결과')
+               for p in RESULTS.rglob('*.csv')]
+    for path in RESULTS.rglob('*_states.npy'):
+        prefix = path.name[:-len('_states.npy')]
+        meta = path.with_name(f'{prefix}_meta.json')
+        if meta.is_file():
+            entries.extend([(meta, '주요 계산 결과'), (path, '전체 계산 상태')])
+        elif path.with_name(f'{prefix}_raw.json').is_file():
+            entries.append((path, '원시 이력 / 최종 판정 미기록'))
+    entries.sort(key=lambda entry: entry[0].stat().st_mtime, reverse=True)
+    if not entries:
         print('저장된 결과가 없습니다. 시나리오 계산을 먼저 실행하세요.')
         return
-    for i, p in enumerate(paths, 1):
-        kind = '주요 계산 결과' if p.name.endswith('_outputs.csv') else (
-            '전체 계산 상태' if p.name.endswith('_states.csv') else '계산 결과')
+    for i, (p, kind) in enumerate(entries, 1):
         print(f'  [{i}] {kind} · {p.relative_to(RESULTS)}')
     raw = ask('열어 볼 결과의 번호 (Enter 돌아가기) > ')
     if raw in ('', '0'):
         return
     index = int(raw)
-    if not 1 <= index <= len(paths):
+    if not 1 <= index <= len(entries):
         raise ValueError('결과 파일 번호 범위를 확인하세요.')
-    explore(paths[index - 1])
+    explore(entries[index - 1][0])
 
 
 def browse_scenarios():
@@ -253,7 +270,9 @@ def execute(entry, condition):
     run_dir.mkdir(parents=True)
     record = {'command': command, 'started_local': datetime.now().astimezone().isoformat(), 'status': 'running'}
     manifest = run_dir / 'execution.json'
-    manifest.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding='utf-8')
+    write_json(manifest, record)
+    final_meta = run_dir / f'{prefix}_meta.json'
+    raw_meta = run_dir / f'{prefix}_raw.json'
     proc = None
     try:
         with (run_dir / 'run.log').open('w', encoding='utf-8') as log:
@@ -281,12 +300,21 @@ def execute(entry, condition):
         if proc is not None and proc.stdout is not None:
             proc.stdout.close()
         record['finished_local'] = datetime.now().astimezone().isoformat()
-        manifest.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding='utf-8')
-    path = run_dir / f'{prefix}_outputs.csv'
+        if device_transient:
+            record.update(artifact_status='none', judgement=None)
+            if final_meta.is_file():
+                data = json.loads(final_meta.read_text(encoding='utf-8'))
+                record.update(artifact_status='complete', judgement=data['judgement']['pass'])
+            elif raw_meta.is_file():
+                record['artifact_status'] = 'raw'
+        write_json(manifest, record)
+    path = final_meta if device_transient else run_dir / f'{prefix}_outputs.csv'
     if path.exists() and record['status'] != 'cancelled':
         explore(path)
     elif record['status'] == 'failed':
         print(f'실행 실패. 로그를 확인하세요: {run_dir / "run.log"}')
+    if device_transient and raw_meta.is_file() and not final_meta.is_file():
+        print(f'저장된 원시 이력: {raw_meta}')
 
 
 def main(*, banner=True):

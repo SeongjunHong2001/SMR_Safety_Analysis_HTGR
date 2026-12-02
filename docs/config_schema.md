@@ -129,9 +129,25 @@ Backward Euler는 스텝 상한과 하한을 적용한 간격을 유지하고, �
 그래프는 해당 결과 폴더의 `figures/`에 저장된다. 명령줄에서는 `--normalize`, `--start 30s --end 2h`, `--line-only`를 사용할 수 있다.
 
 이전 계산은 주 메뉴 **[3] 저장된 결과 보기·그래프**에서 연다.
-지정 입력과 장치 응답을 함께 보려면 `*_outputs.csv`, 계산 변수 자체를 찾으려면 `*_states.csv`를 선택한다.
-`*_meta.json`에는 단위·입력·검사 결과와 판정에 사용한 극값이 있다. 메뉴에서 실행한 명령과 종료 상태는 `execution.json`에 있다.
-폐루프의 공통 압력은 `*_states.csv`의 `p_sys`, 순환기 승압은 `*_outputs.csv`의 `main_circulator.pressure_rise`로 확인한다.
+장치 사건 과도(`--transient`)는 적분 직후 원시 상태 `*_states.npy`와 그 설명 파일 `*_raw.json`을 저장한다.
+최종 검사까지 완료되면 파생값 `*_outputs.npy`와 판정 `*_meta.json`을 공개한다.
+두 배열은 모든 수용 시점과 구간 경계의 직전 상태 또는 파생값을 보존한다. 종료 전에 원시 이력이 공개됐다면 결과 메뉴에서 다시 열 수 있다.
+로그의 `[results/...]`에서 적분·원시 저장·수지·범위 검사·판정과 결과 생성의 시간을 확인한다.
+`*_meta.json`에는 단위·입력·검사 결과가 있고, 메뉴의 `execution.json`에는 실행 종료 상태, 파일 완성 여부, 판정이 별도 항목으로 있다.
+
+결과 메뉴에서 **주요 계산 결과**는 장치 응답, **전체 계산 상태**는 적분한 변수 자체를 보여준다.
+폐루프의 공통 압력은 상태 변수 `p_sys`, 순환기 승압은 파생값 `main_circulator.pressure_rise`다.
+정상·유지·지정 입력 계산과 기존 실행의 CSV도 여기에서 열 수 있다.
+장치 사건 결과는 메뉴 **[5] CSV 내보내기** 또는 명령줄로 필요한 변수만 내보낼 수 있다.
+
+```powershell
+python -m hamster.results output/results/06_S2_PCC_input_benchmark_30s_meta.json --export-csv s2_pressure_rise.csv --variables main_circulator.pressure_rise --every 1
+```
+
+위 경로는 명령줄 기본 결과 폴더의 예시다. 메뉴로 실행했으면 실제 실행 폴더 경로를 사용한다.
+`--series states`로 원시 상태를 선택할 수 있다. `--every 1`이면 모든 수용 시점을 내보낸다.
+간격을 생략하면 시나리오의 `output_every`를 사용한다. 간격을 늘려도 시작·종료, 구간 경계 인접 수용점과 선택 변수의 수용점 극값을 함께 내보낸다.
+원시 배열에 별도로 보존한 경계 직전 값은 배열을 직접 그래프로 열 때 표시한다.
 
 유량 감소 예제는 다음 순서로 읽는다.
 
@@ -221,4 +237,4 @@ PI 제어, SG-R, RCCS-1의 선택 키와 미확보 입력은 [모델 안내](mod
 최대값 판정과 범위 검사는 CSV 출력 간격과 관계없이 수용 계산점과 불연속 시각 양쪽을 사용한다.
 `*_meta.json`의 `judgement`에서 `acceptance`, `conservation`, `required_events`, `range_pass`를 확인한다.
 `events`의 `detected_at`과 `fired_at`은 각각 보호 조건을 검출한 시각과 지연을 적용한 동작 시각이다.
-`*_outputs.csv`에서 `core.solid.T_fuel_max`는 컴팩트 중심온도 추정값이며 압력용기 최고온도는 `rpv.T_max`다.
+장치 사건의 주요 계산 결과에서 `core.solid.T_fuel_max`는 컴팩트 중심온도 추정값이며 압력용기 최고온도는 `rpv.T_max`다.

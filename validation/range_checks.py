@@ -23,71 +23,83 @@ def _row(name, lo, hi, valid, *, info=False, note=""):
             "status": "ok" if ok else ("info" if info else "violation"), "note": note}
 
 
-def range_checks(built, t, Y, *, max_samples=200) -> dict:
+def range_checks(built, t, Y, *, max_samples=200, evaluation_history=None, progress=None) -> dict:
     t = np.atleast_1d(np.asarray(t, dtype=float))
     Y = np.atleast_2d(np.asarray(Y, dtype=float))
     # Safety/model validity decisions use every stored accepted state.  Keep the
     # legacy argument for callers, but never use it to downsample a verdict.
-    idx = range(len(t))
     sys_ = built.system
     ctx = sys_.context
     he = built.parts["he"]
-    p_all, T_he, T_solid, Re_all, speed, air, rho = [], [], [], [], [], [], []
     solid = built.parts.get("solid")
     fluid = built.parts.get("fluid")
     power = built.parts.get("power")
-    comp_w = []
-    for i in idx:
-        y = Y[i]
-        sys_.bind(t[i], y)
+    composition = built.parts.get("composition")
+    bounds = {}
+
+    def include(key, low, high):
+        previous = bounds.get(key)
+        bounds[key] = (low, high) if previous is None else (min(previous[0], low), max(previous[1], high))
+
+    history = zip(t, Y) if evaluation_history is None else evaluation_history
+    samples = 0
+    for samples, (ti, y) in enumerate(history, 1):
+        sys_.bind(ti, y)
         p = float(ctx.get(y, "p_sys"))
-        if built.parts.get("composition") is not None:
-            comp_w.append(sum(float(ctx.get(y, k)) for k in built.parts["composition"].props.keys))
-        p_all.append(p)
+        include("pressure", p, p)
+        if composition is not None:
+            fraction = sum(float(ctx.get(y, k)) for k in composition.props.keys)
+            include("composition", fraction, fraction)
         for comp in built.inventory:
-            T_he.append(np.asarray(he.temperature(p, _enthalpy_cells(comp, t[i], y, ctx)), dtype=float))
+            T_he = np.asarray(he.temperature(p, _enthalpy_cells(comp, ti, y, ctx)), dtype=float)
+            include("helium", float(T_he.min()), float(T_he.max()))
         if solid is not None:
-            T_solid.append(solid.temperatures(y, ctx))
+            T_solid = solid.temperatures(y, ctx)
+            include("solid", float(T_solid.min()), float(T_solid.max()))
         if fluid is not None:
-            fs = fluid.coupling_state(t[i], y, ctx)
-            Re_all.append(np.abs(fs["m_dot"]) * fs["D_h"] / (fs["A_flow"] * fs["mu"]))
+            fs = fluid.coupling_state(ti, y, ctx)
+            Re = np.abs(fs["m_dot"]) * fs["D_h"] / (fs["A_flow"] * fs["mu"])
+            include("reynolds", float(Re.min()), float(Re.max()))
         for comp in sys_.components:
             if hasattr(comp, "speed") and getattr(comp, "performance", None) is not None:
-                w = comp.speed(t[i], y, ctx)
+                w = comp.speed(ti, y, ctx)
                 if w is not None:
-                    speed.append(w / comp.rated_speed)
+                    speed = w / comp.rated_speed
+                    include("speed", speed, speed)
             if type(comp).__name__ == "RCCS":
-                air.append(float(ctx.get(y, comp.key("T_air_out"))))
+                air = float(ctx.get(y, comp.key("T_air_out")))
+                include("air", air, air)
         if power is not None and getattr(power, "has_kinetics", False) and getattr(power, "reference", None):
-            rho.append(power.reactivity(t[i], y, sys_._trial_context(t[i], y))[0])
-    checks = [_row("helium pressure [Pa]", min(p_all), max(p_all), he.valid_p_Pa),
-              _row("helium temperature [K]", min(float(a.min()) for a in T_he), max(float(a.max()) for a in T_he),
-                   he.valid_T_K)]
-    if T_solid:
-        lo, hi = min(float(a.min()) for a in T_solid), max(float(a.max()) for a in T_solid)
+            rho = power.reactivity(ti, y, sys_._trial_context(ti, y))[0]
+            include("reactivity", rho, rho)
+        if progress is not None:
+            progress(samples)
+    checks = [_row("helium pressure [Pa]", *bounds["pressure"], he.valid_p_Pa),
+              _row("helium temperature [K]", *bounds["helium"], he.valid_T_K)]
+    if "solid" in bounds:
+        lo, hi = bounds["solid"]
         checks.append(_row("core solid temperature [K] (graphite c_p fit)", lo, hi, (300.0, 2000.0)))
         if getattr(built.parts.get("sp"), "mode", "") == "temperature_fluence":
             checks.append(_row("graphite k table temperature [K]", lo, hi, (300.0, 1900.0)))
-    if Re_all:
-        lo, hi = min(float(a.min()) for a in Re_all), max(float(a.max()) for a in Re_all)
-        checks.append(_row("core channel Re (McEligot turbulent)", lo, hi, (2300.0, 1e7), info=True,
+    if "reynolds" in bounds:
+        checks.append(_row("core channel Re (McEligot turbulent)", *bounds["reynolds"], (2300.0, 1e7), info=True,
                            note="Re < 2300 구간은 층류 바닥값·천이 혼합 (상관식 설계 범위)"))
-    if speed:
+    if "speed" in bounds:
         rng = tuple(built.inputs.operation["compressor"].get("speed_range_fraction") or (0.0, 1.2))
-        checks.append(_row("circulator speed fraction", min(speed), max(speed), rng))
-    if air:
+        checks.append(_row("circulator speed fraction", *bounds["speed"], rng))
+    if "air" in bounds:
         from models.rccs.rccs import AirProperties
-        checks.append(_row("RCCS-1 air outlet temperature [K]", min(air), max(air), AirProperties().valid_T_K))
+        checks.append(_row("RCCS-1 air outlet temperature [K]", *bounds["air"], AirProperties().valid_T_K))
     if power is not None and getattr(power, "groups", None) is not None and power.mode == "fission_plus_decay":
         checks.append(_row("decay heat fit time [s]", float(t[0]), float(t[-1]), (10.0, 1.0e8), info=True,
                            note="PSID Table 4.2-15 맞춤 범위 밖은 외삽"))
-    if rho:
+    if "reactivity" in bounds:
         beta = power.kinetics.beta
-        checks.append(_row("reactivity [Δk/k]", min(rho), max(rho), (-1.0, beta),
+        checks.append(_row("reactivity [Δk/k]", *bounds["reactivity"], (-1.0, beta),
                            note="ρ ≥ β (즉발 임계) 는 위반"))
-    if comp_w:
-        lim = built.parts["composition"].props.dilute_limit
-        checks.append(_row("non-He mass fraction (global well-mixed dilute model)", min(comp_w), max(comp_w),
+    if "composition" in bounds:
+        lim = composition.props.dilute_limit
+        checks.append(_row("non-He mass fraction (global well-mixed dilute model)", *bounds["composition"],
                            (0.0, lim)))
     return {"checks": checks, "all_within": all(c["status"] != "violation" for c in checks),
-            "samples": len(idx)}
+            "samples": samples}
