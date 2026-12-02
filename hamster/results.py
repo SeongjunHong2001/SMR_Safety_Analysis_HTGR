@@ -1,4 +1,4 @@
-"""Inspect saved CSV time histories and plot selected variables without rerunning physics."""
+"""Inspect saved time histories and plot or export variables without rerunning physics."""
 from __future__ import annotations
 
 import argparse
@@ -6,6 +6,7 @@ import csv
 import json
 import math
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,7 +15,9 @@ import numpy as np
 if __package__:
     from .result_labels import COMMON_VARIABLES, event_label, variable_label
 else:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from result_labels import COMMON_VARIABLES, event_label, variable_label
+from system.result_storage import staged_file
 
 _LEGACY_UNITS = {
     'core.power.P_total': 'W',
@@ -34,34 +37,69 @@ class Dataset:
     values: np.ndarray
     units: dict
     meta: dict
+    boundary_time: np.ndarray | None = None
+    boundary_values: np.ndarray | None = None
 
 
-def read_dataset(path) -> Dataset:
+def read_dataset(path, *, series=None) -> Dataset:
     path = Path(path).resolve()
     meta = {}
-    if path.name.endswith('_meta.json'):
+    if path.name.endswith(('_meta.json', '_raw.json')):
         meta = json.loads(path.read_text(encoding='utf-8'))
-        path = path.with_name(meta['files']['outputs'])
-    meta_path = None
-    for suffix in ('_states.csv', '_outputs.csv'):
-        if path.name.endswith(suffix):
-            meta_path = path.with_name(path.name[:-len(suffix)] + '_meta.json')
-    if meta_path and meta_path.is_file():
-        meta = json.loads(meta_path.read_text(encoding='utf-8'))
-    with path.open(encoding='utf-8-sig', newline='') as f:
-        rows = list(csv.reader(f))
-    if not rows or rows[0][0:1] != ['time_s'] or len(rows[0]) < 2:
-        raise ValueError('CSV must start with time_s and contain at least one variable')
-    if len(set(rows[0])) != len(rows[0]):
-        raise ValueError('Duplicate CSV column names')
-    if len(rows) < 2 or any(len(row) != len(rows[0]) for row in rows[1:]):
-        raise ValueError('CSV is empty or has inconsistent row lengths')
-    data = np.asarray(rows[1:], dtype=float)
-    if not np.all(np.isfinite(data)) or np.any(np.diff(data[:, 0]) <= 0):
-        raise ValueError('CSV requires finite values and strictly increasing time')
+        series = series or ('outputs' if 'outputs' in meta['files'] else 'states')
+        path = path.with_name(meta['files'][series])
+    else:
+        for key in ('states', 'outputs'):
+            suffix = f'_{key}{path.suffix}'
+            if not path.name.endswith(suffix):
+                continue
+            series = key
+            prefix = path.name[:-len(suffix)]
+            for role in ('meta', 'raw'):
+                meta_path = path.with_name(f'{prefix}_{role}.json')
+                if meta_path.is_file():
+                    meta = json.loads(meta_path.read_text(encoding='utf-8'))
+                    break
+            break
     units = dict(meta.get('units', {}))
     units.update(meta.get('output_units_inferred', {}))
-    return Dataset(path, rows[0][1:], data[:, 0], data[:, 1:], units, meta)
+    if path.suffix == '.npy':
+        if meta.get('result_format_version') != 1 or series not in meta.get('datasets', {}):
+            raise ValueError('Complete result metadata is required to open this array')
+        spec = meta['datasets'][series]
+        data = np.load(path, mmap_mode='r', allow_pickle=False)
+        rows, left_rows, columns = spec['rows'], spec['left_rows'], spec['columns']
+        if rows < 1 or left_rows < 0 or data.shape != (rows + left_rows, 1 + len(columns)):
+            raise ValueError('Result array shape does not match metadata')
+        time = data[:rows, 0]
+        if not np.all(np.isfinite(time)) or np.any(np.diff(time) <= 0):
+            raise ValueError('Result time must be finite and strictly increasing')
+        boundary_time = data[rows:, 0]
+        boundary_indices = time.searchsorted(boundary_time)
+        if (np.any(np.diff(boundary_time) <= 0) or np.any(boundary_indices == rows) or
+                not np.array_equal(time[boundary_indices], boundary_time)):
+            raise ValueError('Boundary rows must match distinct result times')
+        return Dataset(path, columns, time, data[:rows, 1:], units, meta, boundary_time, data[rows:, 1:])
+    with path.open(encoding='utf-8-sig', newline='') as f:
+        reader = csv.reader(f)
+        header = next(reader, [])
+        if header[:1] != ['time_s'] or len(header) < 2:
+            raise ValueError('CSV must start with time_s and contain at least one variable')
+        if len(set(header)) != len(header):
+            raise ValueError('Duplicate CSV column names')
+
+        def checked_rows():
+            for row in reader:
+                if len(row) != len(header):
+                    raise ValueError('CSV is empty or has inconsistent row lengths')
+                yield tuple(row)
+
+        data = np.fromiter(checked_rows(), dtype=np.dtype((np.float64, len(header))))
+    if not len(data):
+        raise ValueError('CSV is empty or has inconsistent row lengths')
+    if not np.all(np.isfinite(data)) or np.any(np.diff(data[:, 0]) <= 0):
+        raise ValueError('CSV requires finite values and strictly increasing time')
+    return Dataset(path, header[1:], data[:, 0], data[:, 1:], units, meta)
 
 
 def unit_of(dataset: Dataset, name: str) -> str:
@@ -107,6 +145,9 @@ def describe(dataset: Dataset, *, brief=False) -> None:
     if not m:
         return
     print(f"조건: {m.get('scenario')} / {m.get('condition')}")
+    if m.get('artifact_status') == 'raw':
+        print('원시 이력 저장 완료 / 최종 판정 미기록')
+        return
     device_run = m.get('judgement')
     passed = device_run['pass'] if device_run is not None else m.get('passed')
     print(f"수행한 검사: {'PASS' if passed else 'FAIL'} / "
@@ -147,12 +188,19 @@ def describe(dataset: Dataset, *, brief=False) -> None:
 
 def statistics(dataset: Dataset, names: list[str]) -> None:
     for name in names:
-        v = dataset.values[:, dataset.names.index(name)]
+        column = dataset.names.index(name)
+        v = dataset.values[:, column]
         lo, hi = int(np.argmin(v)), int(np.argmax(v))
+        low, high = (v[lo], dataset.time[lo]), (v[hi], dataset.time[hi])
+        if dataset.boundary_time is not None and len(dataset.boundary_time):
+            left = dataset.boundary_values[:, column]
+            lo, hi = int(np.argmin(left)), int(np.argmax(left))
+            low = min(low, (left[lo], dataset.boundary_time[lo]))
+            high = max(high, (left[hi], dataset.boundary_time[hi]))
         print(f'{variable_label(name)} [{unit_of(dataset, name)}]\n'
               f'  처음 {v[0]:.8g} / 마지막 {v[-1]:.8g} / 변화량 {v[-1]-v[0]:.6g}\n'
-              f'  최솟값 {v[lo]:.8g} ({dataset.time[lo]:g}초) / '
-              f'최댓값 {v[hi]:.8g} ({dataset.time[hi]:g}초)')
+              f'  최솟값 {low[0]:.8g} ({low[1]:g}초) / '
+              f'최댓값 {high[0]:.8g} ({high[1]:g}초)')
 
 
 def _minmax(values: np.ndarray) -> np.ndarray:
@@ -195,6 +243,45 @@ def time_window(dataset: Dataset, time_range=None) -> tuple[float, float, slice]
     return start, end, slice(left, right)
 
 
+def _sample_rows(dataset, columns, window, every):
+    if every == 1:
+        return window
+    start, stop = window.start, window.stop
+    keep = [np.arange(start, stop, every), np.array([stop - 1])]
+    if dataset.boundary_time is not None:
+        at = dataset.time.searchsorted(dataset.boundary_time)
+        keep.extend([at - 1, at])
+    for col in columns:
+        values = dataset.values[window, col]
+        keep.append(start + np.array([np.argmin(values), np.argmax(values)]))
+    indices = np.unique(np.concatenate(keep))
+    return indices[(indices >= start) & (indices < stop)]
+
+
+def export_csv(dataset, destination, *, names=None, every=None):
+    names = dataset.names if names is None else names
+    if not names or len(set(names)) != len(names) or any(name not in dataset.names for name in names):
+        raise ValueError('Select one or more distinct result variables for CSV export')
+    if every is None:
+        every = max(1, dataset.meta.get('solver', {}).get('transient', {}).get('output_every', 1))
+    if every < 1:
+        raise ValueError('CSV step interval must be positive')
+    destination = Path(destination).resolve()
+    if destination.suffix.lower() != '.csv' or destination == dataset.path:
+        raise ValueError('Choose a separate CSV destination')
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    columns = [dataset.names.index(name) for name in names]
+    selection = _sample_rows(dataset, columns, slice(0, len(dataset.time)), every)
+    rows = range(selection.start, selection.stop) if isinstance(selection, slice) else selection
+    with staged_file(destination) as temporary:
+        with temporary.open('w', encoding='utf-8', newline='') as file:
+            writer = csv.writer(file)
+            writer.writerow(['time_s', *names])
+            for i in rows:
+                writer.writerow([float(dataset.time[i]), *map(float, dataset.values[i, columns])])
+    return destination
+
+
 def plot_dataset(dataset: Dataset, names: list[str], destination, *, show=False,
                  celsius=False, delta=False, normalize=False, time_range=None, line_only=False) -> Path:
     """Plot saved samples in the requested time range, with bounds given in seconds."""
@@ -206,7 +293,16 @@ def plot_dataset(dataset: Dataset, names: list[str], destination, *, show=False,
         raise ValueError('Choose either change from the initial value or normalization')
     start, end, samples = time_window(dataset, time_range)
     time_scale, time_unit = (3600, 'h') if end >= 7200 else (1, 's')
-    time = dataset.time[samples] / time_scale
+    left_points = None
+    if dataset.boundary_time is not None:
+        columns = [dataset.names.index(name) for name in names]
+        samples = _sample_rows(dataset, columns, samples, max(1, math.ceil((samples.stop - samples.start) / 4000)))
+        left_points = (dataset.boundary_time >= start) & (dataset.boundary_time <= end)
+        plot_time = np.concatenate((dataset.boundary_time[left_points], dataset.time[samples]))
+        order = np.argsort(plot_time, kind='stable')
+        time = plot_time[order] / time_scale
+    else:
+        time = dataset.time[samples] / time_scale
     if line_only and len(time) < 2:
         raise ValueError('선만 그리려면 구간에 저장 시점이 두 개 이상 있어야 합니다.')
     try:
@@ -233,8 +329,11 @@ def plot_dataset(dataset: Dataset, names: list[str], destination, *, show=False,
             unit = unit_of(dataset, selected[0])
             plotted = []
             for name in selected:
-                source = dataset.values[:, dataset.names.index(name)]
+                column = dataset.names.index(name)
+                source = dataset.values[:, column]
                 v = source[samples]
+                if left_points is not None:
+                    v = np.concatenate((dataset.boundary_values[left_points, column], v))[order]
                 if normalize:
                     v = _minmax(v)
                 elif delta:
@@ -306,10 +405,13 @@ def plot_dataset(dataset: Dataset, names: list[str], destination, *, show=False,
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='저장한 HTGR 계산 결과 보기 및 그래프 저장')
-    parser.add_argument('file', help='결과 CSV 또는 판정 JSON 파일')
+    parser.add_argument('file', help='결과 NPY, CSV, 원시 이력 또는 판정 JSON 파일')
+    parser.add_argument('--series', choices=('states', 'outputs'), help='JSON에서 열 결과 (원시 상태 또는 파생값)')
+    parser.add_argument('--export-csv', metavar='PATH', help='선택한 변수 또는 전체 변수를 CSV로 저장')
+    parser.add_argument('--every', type=int, help='CSV 출력의 수용 스텝 간격 (1 = 모든 저장 시점)')
     parser.add_argument('--list', action='store_true', help='그래프 변수 목록 표시')
     parser.add_argument('--filter', default='', help='변수 검색어 (예시 연료 온도, p_sys)')
-    parser.add_argument('--variables', nargs='+', help='목록의 괄호 안에 표시된 CSV 변수명')
+    parser.add_argument('--variables', nargs='+', help='목록의 괄호 안에 표시된 변수명')
     parser.add_argument('--save', help='그래프를 저장할 PNG, SVG 또는 PDF 경로')
     parser.add_argument('--show', action='store_true', help='그래프 창 열기')
     parser.add_argument('--celsius', action='store_true', help='온도를 섭씨로 표시')
@@ -321,8 +423,14 @@ def main(argv=None):
     mode.add_argument('--normalize', action='store_true', help='변수별 최솟값 0, 최댓값 1로 정규화')
     args = parser.parse_args(argv)
     try:
-        ds = read_dataset(args.file)
+        ds = read_dataset(args.file, series=args.series)
         describe(ds)
+        if args.export_csv:
+            path = export_csv(ds, args.export_csv, names=args.variables, every=args.every)
+            print(f'CSV 저장 위치 {path}')
+            return 0
+        if args.every is not None:
+            raise ValueError('--every requires --export-csv')
         if args.list:
             for name in matching_variables(ds, args.filter):
                 print(f'  {variable_label(name)} [{unit_of(ds, name)}] ({name})')

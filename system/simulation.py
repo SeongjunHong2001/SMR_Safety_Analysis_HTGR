@@ -340,15 +340,19 @@ def _port_p(built, key, side):
     return port.p
 
 
-def summary(built: BuiltSystem, t, y) -> dict:
+SUMMARY_OUTPUTS = {
+    "fuel_temperature_max_K": "core.solid.T_fuel_max",
+    "core_outlet_temperature_K": "core.fluid.T_outlet_mixed",
+    "rpv_temperature_max_K": "rpv.T_max",
+}
+
+
+def summary(built: BuiltSystem, t, y, *, outputs=None, inventory_mass=None, boundary_terms=None) -> dict:
     """시나리오 outputs·comparison에 대응하는 주요 결과 (SI)."""
     system, reg = built.system, built.system.registry
-    out = system.outputs(t, y)
+    out = system.outputs(t, y) if outputs is None else outputs
     get = lambda k: float(reg.get(y, k))  # noqa: E731
-    s = {"p_sys_Pa": get("p_sys"),
-         "fuel_temperature_max_K": float(out["core.solid.T_fuel_max"]),
-         "core_outlet_temperature_K": float(out["core.fluid.T_outlet_mixed"]),
-         "rpv_temperature_max_K": float(out["rpv.T_max"])}
+    s = {"p_sys_Pa": get("p_sys"), **{key: float(out[name]) for key, name in SUMMARY_OUTPUTS.items()}}
     # 연료 최고온도 위치: 컴팩트 평균(노드)과 컴팩트 중심(정상 근사) 각각. TRISO 입자 모델은 없다
     solid = built.parts.get("solid")
     if solid is not None:
@@ -365,12 +369,12 @@ def summary(built: BuiltSystem, t, y) -> dict:
             s[f"fuel_temperature_max_{basis}_K"] = best[0]
             s[f"fuel_temperature_max_{basis}_location"] = {"channel": best[1], "cell": best[2], "z_m": best[3]}
     # He 재고: 모델 유로 체적(과도 질량 보존 진단과 같은 정의)과, 정체 공간을 더한 비교용 총재고 추정을 따로 둔다
-    m_model = conservation.helium_mass(built, t, y)
+    m_model = conservation.helium_mass(built, t, y) if inventory_mass is None else inventory_mass
     stagnant = conservation.stagnant_helium_mass(built, t, y)
     s["helium_inventory_model_kg"] = m_model
     s["helium_inventory_stagnant_kg"] = stagnant["mass_kg"]
     s["helium_inventory_total_estimate_kg"] = m_model + stagnant["mass_kg"]
-    bal = conservation.boundary_rates(built, t, y)
+    bal = conservation.boundary_rates(built, t, y) if boundary_terms is None else boundary_terms
     s["rccs_heat_removal_W"] = bal["rccs_removed_W"]
     order = built.flow_order
     up = next(k for k in order if order[(order.index(k) + 1) % len(order)] == "core")

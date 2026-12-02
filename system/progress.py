@@ -1,4 +1,5 @@
 """Terminal progress based on actual solver events; no changes to solver steps."""
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 import hashlib
@@ -75,3 +76,25 @@ class IntegrationProgress:
                  f"dt={event['step']:.3g} s order={event['order']} "
                  f"{lte}Newton={event['newton_iterations']} "
                  f"rejected={event['rejected_steps']} wall={now-self.started:.1f} s")
+
+
+@contextmanager
+def result_phase(log, timings, name, *, total=None):
+    label = f"  [results/{name}]"
+    started = time.perf_counter()
+    log(f"{label} started" + (f": {total:,} rows" if total is not None else ""))
+    interval = max(1, (total or 0) // 20)
+
+    def progress(processed):
+        if total is not None and total > 20 and processed < total and processed % interval == 0:
+            log(f"{label} {processed:,}/{total:,} rows, {time.perf_counter() - started:.1f} s")
+
+    try:
+        yield progress
+    except BaseException:
+        log(f"{label} interrupted after {time.perf_counter() - started:.2f} s")
+        raise
+    else:
+        elapsed = time.perf_counter() - started
+        timings[name] = elapsed
+        log(f"{label} finished: {elapsed:.2f} s")

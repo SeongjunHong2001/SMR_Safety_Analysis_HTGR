@@ -112,6 +112,9 @@ def run_transient_cli(args):
     except (SimulationFailure, NewtonFailure, IntegrationFailure, FloatingPointError) as exc:
         print(f"[{args.transient}] numerical solve failed: {exc}", file=sys.stderr)
         return 3
+    except OSError as exc:
+        print(f"[{args.transient}] result I/O failed: {exc}", file=sys.stderr)
+        return 3
     j = report.judgement
     print(f"  judgement: {'PASS' if j['pass'] else 'FAIL'} (conservation {j['conservation_pass']}, "
           f"ranges {j['range_pass']}, events {j.get('events_pass', True)}, acceptance {[k for k, v in j['acceptance'].items() if not v['pass']] or 'ok'})")
